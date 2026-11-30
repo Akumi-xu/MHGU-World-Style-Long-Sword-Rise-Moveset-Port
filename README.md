@@ -1,8 +1,8 @@
 # MHGU 太刀 · 世界风格 / World-Style Long Sword
 
-## 世界风格太刀仿崛起增强版 / Rise-Inspired Enhanced World Style
+## 世界风格太刀 · 崛起招式移植增强版 / World-Style Long Sword · Rise Moveset Port (Enhanced)
 
-**v1.4.31-Recomp** · [下载独立安装包 / Download standalone ZIP](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/download/v1.4.31-Recomp/MHGU-World-Long-Sword-Rise-Enhanced_v1.4.31-Recomp.zip) · [发布说明 / Release notes](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/tag/v1.4.31-Recomp) · [招式与按键 / Moves and controls](enhanced/README.md) · [源码构建 / Build](enhanced/BUILD.md)
+**v1.4.31-Recomp** · [下载独立安装包 / Download standalone ZIP](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/download/v1.4.31-Recomp/MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.31-Recomp.zip) · [发布说明 / Release notes](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/tag/v1.4.31-Recomp) · [招式与按键 / Moves and controls](enhanced/README.md) · [源码构建 / Build](enhanced/BUILD.md)
 
 ### 中文
 
@@ -28,7 +28,7 @@ Close the game. When updating, back up and remove the old version, then extract 
 
 以下为 2026-11-23 公开版的原始说明。 / The original notes for the November 23, 2026 public release follow.
 
-[下载 Windows 安装包](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/download/v1.2/MHGU_WORLD_STYLE_v1.2-Recomp.zip) · [v1.2 发布页](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/tag/v1.2) · [源码构建](BUILD.txt)
+[下载 Windows 安装包](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/download/v1.2/MHGU_WORLD_STYLE_v1.2-Recomp.zip) · [v1.2 发布页](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/tag/v1.2) · [源码构建](BUILD.txt)
 
 ## 世界风格 v1.2-Recomp
 
@@ -67,7 +67,7 @@ Windows Recomp 副本测试覆盖输入窗口、转向、翻滚、狩技、白�
 
 主工程在 [01_plugins/mhw_ls_rebuild](01_plugins/mhw_ls_rebuild/)，依赖和构建命令见 [BUILD.txt](BUILD.txt)。运行 `repack.py` 可用自行编译的 NRO 重新组装对应的 1.2 安装包。
 
-[公会太刀 v1.1](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/tag/v1.1) · [旧模拟器 v1.0.7](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/tag/v1.0.7)
+[公会太刀 v1.1](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/tag/v1.1) · [旧模拟器 v1.0.7](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/tag/v1.0.7)
 
 其他实用 MOD：[怪物显隐](https://github.com/Akumi-xu/MHGU-Monster-Hide)、[无边缘传送](https://github.com/Akumi-xu/MHGU-No-Area-Move)、[斩味条 HUD](https://github.com/Akumi-xu/MHGU-Sharpness-HUD)。
 
