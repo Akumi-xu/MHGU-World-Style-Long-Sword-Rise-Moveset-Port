@@ -14,6 +14,14 @@ static unsigned world_air_owner(void *a)
 {
     return world_air_owned&&world_air_actor==(u32)(uptr)a&&world_air_epoch==byte(a,AREA);
 }
+static unsigned world_helm_airborne(void *a)
+{
+    /* Physics stays owned across the three animation binds. */
+    unsigned action=u16(a,ACTION);
+    return a==(void *)(uptr)world.actor&&world.move>=W_RISE&&world.move<=W_DOWN&&
+        world_air_owner(a)&&local_guild(a)&&u16(a,STATE)==16&&
+        action>=w_action(W_RISE)&&action<=w_action(W_DOWN)&&real(a,0x44)>real(a,0x10f0)+1;
+}
 static void world_zero_velocity(void *a)
 {
     for(unsigned i=0;i<3;++i){put(a,0x1010+4*i,0);put(a,0x1020+4*i,0);}

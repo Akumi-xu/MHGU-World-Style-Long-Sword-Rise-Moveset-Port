@@ -61,6 +61,49 @@ float w_float(unsigned source,unsigned channel,float frame)
 
 const WClip *w_clip(unsigned source)
 {
+#if ML_WORLD_STYLE_ENHANCED
+    /* Slots follow the original MOT order: 161, 162, 163, 164, 170–173. */
+    static const WClip sacred[]={
+        {W_SACRED_CLOSE,WORLD_SACRED_FIRST_SLOT,168,0,0},
+        {W_SACRED_CHARGE,WORLD_SACRED_FIRST_SLOT+2,230,0,0},
+        {W_SACRED_AUTO,WORLD_SACRED_FIRST_SLOT+7,91,0,0},
+        {W_SACRED_MANUAL,WORLD_SACRED_FIRST_SLOT+1,75,0,0},
+        {W_SACRED_RELEASE,WORLD_SACRED_FIRST_SLOT+4,75,0,0},
+        {W_SACRED_FINISH,WORLD_SACRED_FIRST_SLOT+5,93,0,0},
+        {W_SACRED_FINAL,WORLD_SACRED_FIRST_SLOT+6,151,0,0},
+        {W_SACRED_CHARGE_LOOP,WORLD_SACRED_FIRST_SLOT+3,0,0,0}
+    };
+    if(source>=W_SACRED_CLOSE&&source<=W_SACRED_CHARGE_LOOP)return sacred+(source-W_SACRED_CLOSE);
+    static const WClip sacred_steps[]={
+        {W_SACRED_STEP_FORWARD,WORLD_SACRED_STEP_FIRST_SLOT,49,0,0},
+        {W_SACRED_STEP_LEFT,WORLD_SACRED_STEP_FIRST_SLOT+1,45,0,0},
+        {W_SACRED_STEP_RIGHT,WORLD_SACRED_STEP_FIRST_SLOT+2,45,0,0},
+        {W_SACRED_STEP_BACK,WORLD_SACRED_STEP_FIRST_SLOT+3,53,0,0}
+    };
+    if(w_sacred_is_step(source))return sacred_steps+(source-W_SACRED_STEP_FORWARD);
+    static const WClip sacred_followups[]={
+        {W_SACRED_UPPER_FROM_RELEASE,WORLD_SACRED_UPPER_RELEASE_SLOT,21,0,0},
+        {W_SACRED_THRUST_FROM_MANUAL,WORLD_SACRED_THRUST_MANUAL_SLOT,17,0,0},
+        {W_SACRED_UPPER_FROM_AUTO,WORLD_SACRED_UPPER_AUTO_SLOT,20,0,0},
+        {W_SACRED_SPIRIT_TWO_FROM_AUTO,WORLD_SACRED_SPIRIT_TWO_SLOT,20,0,0}
+    };
+    if(source>=W_SACRED_UPPER_FROM_RELEASE&&source<=W_SACRED_SPIRIT_TWO_FROM_AUTO)
+        return sacred_followups+(source-W_SACRED_UPPER_FROM_RELEASE);
+    static const WClip draw_double={W_SOURCE_DRAW_DOUBLE,WORLD_DRAW_DOUBLE_SLOT,137,0,0};
+    if(source==W_SOURCE_DRAW_DOUBLE)return &draw_double;
+    static const WClip swap[]={
+        {W_SWAP_DRAWN,WORLD_SWAP_FIRST_SLOT,97,0,0},
+        {W_SWAP_SHEATHED,WORLD_SWAP_FIRST_SLOT+1,129,0,0},
+        {W_SWAP_SPRINT,WORLD_SWAP_FIRST_SLOT+2,33,0,0},
+        {W_SWAP_EVADE_FORWARD,WORLD_SWAP_FIRST_SLOT+3,106,0,0},
+        {W_SWAP_EVADE_RIGHT,WORLD_SWAP_FIRST_SLOT+4,107,0,0},
+        {W_SWAP_EVADE_BACK,WORLD_SWAP_FIRST_SLOT+5,110,0,0},
+        {W_SWAP_EVADE_LEFT,WORLD_SWAP_FIRST_SLOT+6,107,0,0},
+        {W_SWAP_UPPER_START,WORLD_SWAP_FIRST_SLOT+7,18,0,0},
+        {W_SWAP_SPIRIT_START,WORLD_SWAP_FIRST_SLOT+8,42,0,0},
+    };
+    if(source>=W_SWAP_DRAWN&&source<=W_SWAP_SPIRIT_START)return swap+(source-W_SWAP_DRAWN);
+#endif
     for(unsigned i=0;i<sizeof(world_clips)/sizeof(*world_clips);++i)
         if(world_clips[i].source==source)return world_clips+i;
     return 0;
@@ -78,7 +121,7 @@ const WEvent *w_event(unsigned source,float frame)
         if(!spirit&&frame>=130)return landing+2;
         return landing+(frame>=(spirit?10:70));
     }
-    const WClip *c=w_clip(source);if(!c||!(frame>=0))return 0;
+    const WClip *c=w_clip(source);if(!c||!c->count||!(frame>=0))return 0;
     const WEvent *e=world_events+c->offset;unsigned i=1;
     while(i<c->count&&e[i].frame<=frame)++i;
     return e+i-1;
@@ -87,6 +130,10 @@ unsigned w_source(unsigned motion)
 {
     if((motion>>8)!=5)return 0;
     unsigned n=motion-0x500;
+#if ML_WORLD_STYLE_ENHANCED
+    if(n>=WORLD_SWAP_FIRST_SLOT&&n<=WORLD_SWAP_LAST_SLOT)
+        return W_SWAP_DRAWN+n-WORLD_SWAP_FIRST_SLOT;
+#endif
     for(unsigned i=0;i<sizeof(world_clips)/sizeof(*world_clips);++i)
         if(world_clips[i].slot&&world_clips[i].slot==n)return world_clips[i].source;
     if(n>=101&&n<=108)return n;
@@ -135,11 +182,14 @@ unsigned w_foresight_stage(unsigned source,const WEvent *e)
     return (e->input[2]>>22)&3;
 }
 unsigned w_action(unsigned move){return move?239u+move:0;}
-unsigned w_private(unsigned state,unsigned action){return state==16&&action>=240&&action<=250;}
+unsigned w_private(unsigned state,unsigned action)
+{
+    return state==16&&action>=240&&action<=250+3*ML_WORLD_STYLE_ENHANCED;
+}
 void w_reset(WState *s){*s=(WState){0};}
 static unsigned source_for(unsigned move,unsigned rank)
 {
-    static const unsigned ids[]={0,140,170,171,172,173,174,306,307,308,312};
+    static const unsigned ids[]={0,140,170,171,172,173,174,306,307,308,312,0,W_SACRED_CLOSE,W_SOURCE_DRAW_DOUBLE};
     return move==W_BIG?308+(rank>3?0:rank):ids[move];
 }
 static unsigned chord(unsigned held)
@@ -247,10 +297,20 @@ WDecision w_leave(WState *s)
     if(s->helm_cost_pending&&s->rank)d.rank_delta-=1;
     s->helm_cost_pending=0;
     s->iai_armed_partners=s->iai_blocked_solo=s->put_away_buffered=s->reckoning_buffered=0;
+#if ML_WORLD_STYLE_ENHANCED
+    s->iai_counter_hit=0;s->foresight_round_buffered=0;
+    s->sacred_follow_keys=s->swap_page=s->swap_follow=0;
+#endif
     s->move=s->bound=s->queued=0;s->source=s->slot=0;s->ground_node=s->main_source=0;return d;
 }
 static WDecision enter(WState *s,const WObservation *o,unsigned move,unsigned mask)
 {
+#if ML_WORLD_STYLE_ENHANCED
+    if(move==W_SHEATHE&&world_book_sacred(o->setting_changes,o->blue_scroll))move=W_SACRED;
+    if(move==W_SACRED){
+        s->sacred_frame=0;s->sacred_charge=0;s->sacred_release=0;s->sacred_step_queued=0;
+    }
+#endif
     /* Source down::exit bypasses settlement only for land (action0x5c).
      * Land starts weapon23a8=0.5; leaving that sequence settles immediately. */
     unsigned transfer=move==W_LAND&&((s->move==W_DOWN&&s->helm_cost_pending)||(s->move==W_AIR&&o->rank));
@@ -264,7 +324,7 @@ static WDecision enter(WState *s,const WObservation *o,unsigned move,unsigned ma
     s->ground_node=s->main_source=0;s->entry_start=0;
     s->turn_seen=0;s->turn_sample=0;s->turn_duration=s->turn_fraction=0;
     s->heading=o->base.heading;
-    if(o->base.magnitude>=50&&move!=W_SMALL&&move!=W_BIG&&move!=W_THRUST&&
+    if(o->base.magnitude>=50&&move!=W_SMALL&&move!=W_BIG&&move!=W_THRUST&&move!=W_SACRED&&
        move!=W_DOWN&&move!=W_RISE&&move!=W_LAND&&move!=W_AIR)
         s->heading=o->base.input_heading;
     if(o->base.magnitude>=50&&move==W_AIR){
@@ -275,11 +335,23 @@ static WDecision enter(WState *s,const WObservation *o,unsigned move,unsigned ma
         s->heading=(s->heading+delta)&65535u;
     }
     d.source=s->source;d.slot=s->slot;d.heading=s->heading;
+#if ML_WORLD_STYLE_ENHANCED
+    if(move==W_SACRED||move==W_DRAW_DOUBLE){
+        d.motion_contract=1;d.speed=1;d.blend=6;
+    }
+#endif
     if(move>=W_RISE&&move<=W_LAND){
         const WMotionLink *link=w_motion_link(d.source,previous,W_BANK_W03_00,o->base.animation_frame);
         if(link){d.motion_contract=1;d.start=s->entry_start=link->start;d.blend=link->blend;d.speed=link->speed;}
     }
-    if(move==W_FORESIGHT){s->foresight_gauge=o->base.gauge>=10;d.gauge_clear=1;}
+    if(move==W_FORESIGHT){
+        s->foresight_gauge=o->base.gauge>=10;
+#if ML_WORLD_STYLE_ENHANCED
+        d.gauge_clear=!o->unhinged_spirit;
+#else
+        d.gauge_clear=1;
+#endif
+    }
     if(move==W_DOWN&&o->rank)s->helm_cost_pending=1;
     if(transfer){s->helm_cost_pending=1;s->helm_cost_seconds=.5f;}
     return d;
@@ -289,6 +361,10 @@ WDecision w_art_sheathe(WState *s,const WObservation *o)
 {
     return enter(s,o,W_SHEATHE,ML_R|ML_B);
 }
+WDecision w_draw_double(WState *s,const WObservation *o)
+{
+    return enter(s,o,W_DRAW_DOUBLE,ML_X);
+}
 #endif
 static WDecision combine(WDecision earned,WDecision next)
 {
@@ -297,6 +373,21 @@ static WDecision combine(WDecision earned,WDecision next)
     if(earned.regen_seconds>next.regen_seconds)next.regen_seconds=earned.regen_seconds;
     return next;
 }
+#if ML_WORLD_INPUT_VM || ML_WORLD_STYLE_ENHANCED
+static WDecision world_recovery_roll(WState *s,const MLObservation *b)
+{
+    WDecision d=w_leave(s);d.kind=W_ROLL;
+    if(world_attack_back(b)){
+        d.slot=WORLD_BACK_ROLL_SLOT;
+        d.heading=b->heading;
+    }else d.heading=b->magnitude>=50?b->input_heading:b->heading;
+    return d;
+}
+#endif
+#if ML_WORLD_STYLE_ENHANCED
+#include "world_sacred.inc"
+#include "world_scroll_swap.inc"
+#endif
 static WDecision ground_motion(WState *s,unsigned source,unsigned previous,float frame,unsigned kind)
 {
     const WClip *clip=w_clip(source);
@@ -328,7 +419,7 @@ static WDecision ground_enter(WState *s,const WObservation *o,unsigned node,unsi
         node==64?W_SMALL:node==65?W_BIG:0;
     if(special){
         WDecision d=enter(s,o,special,mask);
-        if(prep){
+        if(prep&&d.move!=W_SACRED){
             s->main_source=s->source;
             WDecision phase=ground_motion(s,prep,previous,o->base.animation_frame,W_ENTER);
             return combine(d,phase);
@@ -399,11 +490,18 @@ WDecision w_step(WState *s,const WObservation *o)
         w_reset(s);s->actor=b->actor;s->epoch=b->epoch;
         s->previous_held=s->consumed=b->held;w_keys_tick(&s->keys,b);return d;
     }
-    if(!o->alive||(!o->drawn&&s->move!=W_SHEATHE_END)||!o->resources_ready){if(!s->move){s->controls=(WControls){0};return d;}d=combine(d,w_leave(s));d.kind=W_ABORT;return d;}
+    unsigned sheathed_move=s->move==W_SHEATHE_END;
+#if ML_WORLD_STYLE_ENHANCED
+    sheathed_move|=s->move==W_SCROLL_SWAP||o->scroll_target;
+#endif
+    if(!o->alive||(!o->drawn&&!sheathed_move)||!o->resources_ready){
+        if(!s->move){s->controls=(WControls){0};return d;}
+        d=combine(d,w_leave(s));d.kind=W_ABORT;return d;
+    }
     w_keys_tick(&s->keys,b);
     if(s->move&&!w_private(o->state,b->native_action)){d=combine(d,w_leave(s));d.kind=W_ABORT;return d;}
     unsigned new_sample=s->sample!=b->sample_sequence;
-#if ML_WORLD_INPUT_VM
+#if ML_WORLD_INPUT_VM || ML_WORLD_STYLE_ENHANCED
     unsigned pressed=new_sample?b->held&~s->previous_held:0;
 #endif
     if(new_sample){s->previous_held=b->held;s->sample=b->sample_sequence;s->consumed&=b->held;}
@@ -415,7 +513,20 @@ WDecision w_step(WState *s,const WObservation *o)
         if(b->native_action!=w_action(s->move)){d=combine(d,w_leave(s));d.kind=W_ABORT;return d;}
         if(b->motion!=0x500+s->slot)return d; /* Never execute against outgoing clock. */
         s->bound=1;
+#if ML_WORLD_STYLE_ENHANCED
+        if(s->move==W_SCROLL_SWAP)return combine(d,w_swap_step(s,o,pressed));
+        if(s->move==W_SACRED){
+            if(o->scroll_target)return combine(d,w_swap_begin(s,o));
+            return combine(d,w_sacred_step(s,o,new_sample,pressed));
+        }
+#endif
         if(o->counter)s->counter_success=1;
+#if ML_WORLD_STYLE_ENHANCED
+        if(s->move==W_BIG&&s->iai_counter_hit&&!s->rank_paid){
+            s->rank_paid=1;
+            if(!world_setting_changed(o->setting_changes,WORLD_SETTING_IAI_RANK)&&o->rank<3)d.rank_delta=1;
+        }
+#endif
         if(o->contact&&!s->hit_success){
             s->hit_success=1;
             if(s->move==W_SMALL)d.regen_seconds=s->counter_success?30:15;
@@ -436,6 +547,9 @@ WDecision w_step(WState *s,const WObservation *o)
     if(s->move==W_GROUND&&s->ground_node==5&&s->hit_success&&!s->rank_paid&&e&&(e->trigger&0x40000000u)){
         s->rank_paid=1;d.rank_delta+=1;d.gauge_clear=1;
     }
+#if ML_WORLD_STYLE_ENHANCED
+    if(o->scroll_target)return combine(d,w_swap_begin(s,o));
+#endif
 #if ML_WORLD_INPUT_VM
     return combine(d,world_command_step(s,o,source,e,pressed));
 #endif

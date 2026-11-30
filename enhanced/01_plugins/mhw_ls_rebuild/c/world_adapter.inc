@@ -1,6 +1,15 @@
 /* Included in the guarded native adapter. Private actions never enter GU's
  * stock weapon switch. Native hurt/scene requests retain their destination. */
 static WState world;
+#if ML_WORLD_STYLE_ENHANCED
+static unsigned world_settings_active;
+static void world_refresh_settings(void *a)
+{
+    unsigned state=u16(a,STATE),action=u16(a,ACTION);
+    if(!world.move&&((state==1&&action==0)||(state==2&&action<=2)))
+        world_settings_active=ml_world_setting_changes();
+}
+#endif
 #include "world_gauge_gain.h"
 static unsigned world_normal_gauge_tenths;
 static NativeCall world_original_gauge_gain;
@@ -70,11 +79,92 @@ static unsigned world_bound,world_bound_actor,world_bound_action,world_last_samp
 static float world_regen,world_helm_regen,world_regen_fraction;
 static float world_regen_hud_frame;
 static void (*world_original_spirit_hud)(void *);
+
+#if ML_WORLD_STYLE_ENHANCED
+enum { WORLD_GUI_POLYGON_DRAW = 0xa4e7b4, WORLD_GUI_POLYGON_INVALIDATE = 0x54868c };
+static void (*world_original_polygon_draw)(void *,void *);
+static void *world_spirit_polygon;
+static void *world_spirit_gui;
+static unsigned world_spirit_glow;
+
+static void *world_spirit_fill(void *hud,void *gui)
+{
+    // The native gauge update applies hud+0x60 to this animation child.
+    unsigned group=word(hud,0x64),part=word(hud,0x68),split=word(gui,0x298);
+    void *list=(void *)(uptr)word(gui,group<split?0xf8:0x294);
+    if(!list)return 0;
+    void *animation=(void *)(uptr)word(list,(group<split?group:group-split)*4);
+    if(!animation)return 0;
+    void *children=(void *)(uptr)word(animation,0xd8);
+    if(!children)return 0;
+    void *polygon=(void *)(uptr)word(children,part*4);
+    if(!polygon||word(polygon,0x74)!=(uptr)gui)return 0;
+    void *vtable=(void *)(uptr)word(polygon,0);
+    return vtable&&word(vtable,0x3c)==main_base+WORLD_GUI_POLYGON_DRAW?polygon:0;
+}
+
+static u32 world_blend_spirit_glow(u32 color,unsigned alpha)
+{
+    static const unsigned warm_white[]={248,235,223};
+    u32 blended=color&0xff000000u;
+    for(unsigned channel=0;channel<3;++channel){
+        unsigned shift=channel*8;
+        unsigned base=(color>>shift)&255u;
+        blended|=((base*(255u-alpha)+warm_white[channel]*alpha+127u)/255u)<<shift;
+    }
+    return blended;
+}
+
+static void world_polygon_draw(void *polygon,void *context)
+{
+    if(polygon!=world_spirit_polygon||word(polygon,0x74)!=(uptr)world_spirit_gui){
+        world_original_polygon_draw(polygon,context);
+        return;
+    }
+    extern void ml_scroll_on_hud(unsigned);
+    if(world_scroll.actor&&(int16_t)u16(world_scroll.actor,HP)>0&&!world_scroll_menu_open())
+        ml_scroll_on_hud(world_scroll.blue+1);
+    u32 colors[4];
+    unsigned alpha=world_spirit_glow;
+    if(alpha){
+        for(unsigned i=0;i<4;++i){
+            colors[i]=word(polygon,0xa4+i*4);
+            put(polygon,0xa4+i*4,world_blend_spirit_glow(colors[i],alpha));
+        }
+    }
+    // Refresh the native vertex buffers as the pulse changes and when it ends.
+    ((void (*)(void *))(main_base+WORLD_GUI_POLYGON_INVALIDATE))(polygon);
+    world_original_polygon_draw(polygon,context);
+    if(alpha)for(unsigned i=0;i<4;++i)put(polygon,0xa4+i*4,colors[i]);
+}
+
+static void world_install_spirit_draw(void)
+{
+    const u32 *draw=(const u32 *)(main_base+WORLD_GUI_POLYGON_DRAW);
+    const u32 *invalidate=(const u32 *)(main_base+WORLD_GUI_POLYGON_INVALIDATE);
+    if(draw[0]!=0xe92d4ff0u||draw[1]!=0xe24dd004u||
+       invalidate[0]!=0xe59f2018u||invalidate[1]!=0xe59010c0u){
+        log_event("world_spirit_draw_refused",draw[0],draw[1],invalidate[0],0);
+        return;
+    }
+    forge_hook_create((void *)draw,(void *)world_polygon_draw,(void **)&world_original_polygon_draw);
+}
+#endif
+
 static void world_spirit_hud(void *hud)
 {
+#if !ML_WORLD_STYLE_ENHANCED
     extern void ml_gauge_glow(unsigned);
     ml_gauge_glow(0);
+#endif
     world_original_spirit_hud(hud);
+#if ML_WORLD_STYLE_ENHANCED
+    world_spirit_glow=0;
+    world_spirit_gui=(void *)(uptr)word(hud,0x24);
+    world_spirit_polygon=world_original_polygon_draw&&world_spirit_gui?
+        world_spirit_fill(hud,world_spirit_gui):0;
+    if(!world_spirit_polygon)return;
+#endif
     float remaining=world_regen>world_helm_regen?world_regen:world_helm_regen;
     if(remaining<=0)return;
     void *a=(void *)(uptr)world.actor;
@@ -84,12 +174,15 @@ static void world_spirit_hud(void *hud)
     float strength=frame<20?0:frame<25?(frame-20)*0.14f:
         frame<35?0.7f+(frame-25)*0.03f:frame<55?(55-frame)*0.05f:0;
     unsigned gauge=word(a,0x2780);
+#if ML_WORLD_STYLE_ENHANCED
+    if(strength>0&&gauge>0&&gauge<=100)world_spirit_glow=(unsigned)(strength*255);
+#else
     if(strength>0&&gauge<=100)ml_gauge_glow((gauge<<8)|(unsigned)(strength*255));
-
+#endif
 }
 static void set_real(void *a,u32 at,float x){*(float *)((uptr)a+at)=x;}
 #if ML_WORLD_STYLE_ENHANCED
-static struct {void *actor;unsigned epoch;float playback_rate;} world_iai_put_away;
+static struct {void *actor;unsigned epoch,rate_set;} world_iai_put_away;
 static unsigned world_iai_put_away_active(void *a)
 {
     return byte(a,AREA)==world_iai_put_away.epoch&&(int16_t)u16(a,HP)>0&&
@@ -122,16 +215,16 @@ static unsigned world_iai_put_away_step(void *a,const MLObservation *b)
         return 0;
     }
     if(b->motion!=WORLD_RISE_SHEATHE_MOTION)return 0;
-    /* GU sets the equipment skill rate after binding the new motion. */
-    if(!world_iai_put_away.playback_rate){
-        float rate=real(a,0x50c);
-        world_iai_put_away.playback_rate=(rate>0?rate:1.0f)*1.4f;
-        log_event("world_iai_sheathe_rate",b->actor,(u32)(world_iai_put_away.playback_rate*1000),0,0);
+    /* Native binding can apply GU's equipment skill. The imported close
+     * uses the fixed Sunbreak Lv3 rate on this action. */
+    if(!world_iai_put_away.rate_set){
+        world_iai_put_away.rate_set=1;
+        log_event("world_iai_sheathe_rate",b->actor,(u32)(WORLD_RISE_QUICK_SHEATHE_3*1000),0,0);
     }
     /* Rise atk_300 lets directional movement recover from its own F66. */
     if(b->animation_frame<66||b->magnitude<50||(word(a,AIR)&0x400)){
-        set_real(a,0x14b0,world_iai_put_away.playback_rate);
-        set_real(a,0x50c,world_iai_put_away.playback_rate);
+        set_real(a,0x14b0,WORLD_RISE_QUICK_SHEATHE_3);
+        set_real(a,0x50c,WORLD_RISE_QUICK_SHEATHE_3);
         return 0;
     }
     world_iai_put_away.actor=0;
@@ -169,6 +262,47 @@ static u32 (*world_original_damage)(void *);
 static u32 (*world_original_hp)(void *,int,void *,u32);
 static float world_armor;
 static unsigned world_damage_depth;
+#if ML_WORLD_STYLE_ENHANCED
+static unsigned world_rise_damage_rate,world_impact_armor_depth;
+enum { REDIRECTION_WAIT=1,REDIRECTION_BACK };
+static struct {
+    void *actor;
+    unsigned epoch,state,monster_cursor,evade_bind;
+} world_redirection;
+static unsigned world_redirection_start(void *a)
+{
+    return world_redirection.actor==a&&world_redirection.epoch==byte(a,AREA)&&
+        world.move==W_SCROLL_SWAP&&w_swap_is_start(world.source)&&world_bound&&
+        u16(a,STATE)==16&&u16(a,ACTION)==w_action(W_SCROLL_SWAP)&&u16(a,MOTION)==0x500+world.slot;
+}
+static unsigned world_redirection_window(float frame)
+{
+    /* The contact is polled on the rendered animation clock. Frame zero
+     * establishes the pose, and contact may land anywhere in the last
+     * active simulation frame, including its fractional animation time. */
+    return frame>=0&&frame<WORLD_REDIRECTION_FRAMES+1;
+}
+static unsigned world_redirection_tick(void *a)
+{
+    if(!world_redirection.state)return 0;
+    if(world_redirection.actor!=a||world_redirection.epoch!=byte(a,AREA)||(int16_t)u16(a,HP)<=0){
+        world_redirection.state=0;
+        return 0;
+    }
+    unsigned start=world_redirection_start(a);
+    if(world_redirection.state==REDIRECTION_BACK&&start)return 1;
+    if(world_redirection.state==REDIRECTION_WAIT&&start&&world_redirection_window(real(a,FRAME)))return 0;
+    if(world_redirection.state==REDIRECTION_WAIT)world_scroll_finish_voice(a,0);
+    world_redirection.state=0;
+    return 0;
+}
+static unsigned world_sacred_release_rate(void)
+{
+    if(world.move!=W_SACRED)return 0;
+    if(world.source==W_SACRED_RELEASE)return 30;
+    return world.source==W_SACRED_FINISH||world.source==W_SACRED_FINAL?50:0;
+}
+#endif
 static unsigned world_super_depth;
 static u32 (*world_original_flinch_resist)(void *);
 static u32 world_flinch_resist(void *a)
@@ -189,8 +323,15 @@ static u32 world_hp(void *a,int damage,void *result,u32 flags)
     int original=damage;unsigned before=u16(a,HP);
     /* Native2F0C9C receives a signed HP delta: its callers pass -damage.
      * Keep healing untouched and retain at least one point of real damage. */
-    if(world_damage_depth&&a==(void *)(uptr)world.actor&&world_armor>0&&damage<0)
+    if(world_damage_depth&&a==(void *)(uptr)world.actor&&damage<0){
+#if ML_WORLD_STYLE_ENHANCED
+        if(world_rise_damage_rate){
+            damage=damage*(100-(int)world_rise_damage_rate)/100;
+            if(!damage)damage=-1;
+        }else
+#endif
         damage=damage<-1?damage/2:-1;
+    }
     u32 value=world_original_hp(a,damage,result,flags);
     if(a==(void *)(uptr)world.actor&&original<0)
         log_event("world_hp_hit",(u32)(uptr)a,(u32)original,(u32)damage,(before<<16)|u16(a,HP));
@@ -203,7 +344,19 @@ static u32 world_damage(void *a)
     unsigned packet=byte(a,0x31e0),type=byte(a,0x3216);
     unsigned eligible=packet&&(int16_t)u16(a,0x321c)>=0&&world_counter_type(type);
     if(packet&&world.move)log_event("world_incoming",(u32)(uptr)a,world.source,(u32)real(a,FRAME),type|(eligible<<16));
-    unsigned super=0;
+    unsigned super=0,rise_rate=0,impact_armor=0;
+#if ML_WORLD_STYLE_ENHANCED
+    unsigned redirection_start=packet&&world_redirection.state&&world_redirection_start(a);
+    unsigned redirection_contact=redirection_start&&world_redirection.monster_cursor==byte(a,0x31e8);
+    if(redirection_start&&world_redirection.state==REDIRECTION_WAIT&&
+       !world_redirection_window(real(a,FRAME))){
+        /* A hit just outside the window can leave the swap before its next
+         * action tick. Resolve the ordinary voice before native reactions. */
+        world_scroll_finish_voice(a,0);
+        world_redirection.state=0;
+    }
+    if(packet&&world_redirection.actor==a)world_redirection.monster_cursor=~0u;
+#endif
     if(eligible&&world.move&&world_bound&&u16(a,STATE)==16&&
        u16(a,ACTION)==w_action(world.move)&&u16(a,MOTION)==0x500+world.slot){
         float f=real(a,FRAME);const WEvent *e=w_event(world.source,f);
@@ -215,18 +368,74 @@ static u32 world_damage(void *a)
         if(iai||foresight){
             *(unsigned char *)((uptr)a+0x31e0)=0;
         }
+#if ML_WORLD_STYLE_ENHANCED
+        if(redirection_contact&&world_redirection_window(f)){
+            *(unsigned char *)((uptr)a+0x31e0)=0;
+            if(world_redirection.state==REDIRECTION_WAIT){
+                world_redirection.state=REDIRECTION_BACK;
+                world_art_redirection(a);
+                world_scroll_finish_voice(a,1);
+                ((void (*)(void *,u32,uptr,u32))(main_base+0x282624))(a,9,(uptr)a+0x2550,1);
+                log_event("world_scroll_redirection",(u32)(uptr)a,world.source,(u32)(f*1000),type);
+            }
+            return world_original_damage(a);
+        }
+        if(world.move==W_SCROLL_SWAP&&w_swap_is_evade(world.source)&&f>=0&&f<WORLD_SWAP_EVADE_FRAMES){
+            *(unsigned char *)((uptr)a+0x31e0)=0;
+            log_event("world_swap_evade",(u32)(uptr)a,world.source,(u32)(f*1000),type);
+            return world_original_damage(a);
+        }
+        /* MOT125: HyperArmorSetTimer and DamageReduce both run from F0
+         * for 20 frames. Keep the native stun and ailment buildup. */
+        if(world.move==W_DRAW_DOUBLE&&f>=0&&f<20){
+            impact_armor=super=1;
+            rise_rate=70;
+        }
+        if(world.move==W_SACRED){
+            if(w_sacred_is_step(world.source)&&f>=0&&
+               f<WORLD_SACRED_STEP_EVADE*WORLD_SACRED_STEP_SPEED){
+                log_event("world_sacred_evade",(u32)(uptr)a,world.source,(u32)(f*1000),type);
+                *(unsigned char *)((uptr)a+0x31e0)=0;
+                return world_original_damage(a);
+            }
+            if(world_sacred_counter_open(a)){
+                world_counter_accept(a,type);
+                *(unsigned char *)((uptr)a+0x31e0)=0;
+                return world_original_damage(a);
+            }
+            rise_rate=world_sacred_release_rate();
+            super=!!rise_rate;
+        }
+#endif
     }
-    unsigned armored=eligible&&world_armor>0;
+#if ML_WORLD_STYLE_ENHANCED
+    if(eligible&&world_helm_airborne(a)){
+        /* Use the native damage packet, but keep the airborne attack on hit. */
+        impact_armor=super=1;
+        log_event("world_helm_armor", (u32)(uptr)a,world.source,
+                  (u32)(real(a,FRAME)*1000),type);
+    }
+#endif
+    unsigned armored=eligible&&(world_armor>0||rise_rate);
     /* Native collision37694c adds attack+56 to the pending signed halfword
      *3226. Damage2f38f8 feeds it to2f42d0 (KO accumulator2898, threshold50).
      * World PLP Hyper_Armor_Stun_Damage_Rate is0. Suppress only this packet;
      * do not clear existing KO buildup, its decay clock, or other statuses. */
     unsigned incoming_stun=u16(a,0x3226),stun_before=word(a,0x2898);
-    if(armored||super)*(uint16_t *)((uptr)a+0x3226)=0;
+    if((armored||super)&&(!impact_armor||world_armor>0))*(uint16_t *)((uptr)a+0x3226)=0;
     if(super)log_event("world_super_hit",(u32)(uptr)a,world.source,(u32)real(a,FRAME),type);
     world_super_depth+=super;
     world_damage_depth+=armored;
+#if ML_WORLD_STYLE_ENHANCED
+    unsigned previous_rise_rate=world_rise_damage_rate;
+    if(rise_rate)world_rise_damage_rate=rise_rate;
+    world_impact_armor_depth+=impact_armor;
+#endif
     u32 result=world_original_damage(a);
+#if ML_WORLD_STYLE_ENHANCED
+    world_impact_armor_depth-=impact_armor;
+    world_rise_damage_rate=previous_rise_rate;
+#endif
     world_damage_depth-=armored;
     world_super_depth-=super;
     if(eligible&&incoming_stun)
@@ -261,6 +470,20 @@ static void world_iai_hit_audio(void *,const float *);
 #endif
 #include "world_follow.inc"
 #include "world_camera.inc"
+#if ML_WORLD_STYLE_ENHANCED
+static float world_sacred_pause;
+static unsigned world_sacred_pause_sample,world_sacred_pause_started;
+static void world_sacred_counter_feedback(void *a)
+{
+    world_sacred_pause=WORLD_SACRED_COUNTER_PAUSE;
+    world_sacred_pause_sample=sample_sequence;
+    world_sacred_pause_started=0;
+    set_real(a,0x50c,0);set_real(a,0x14b0,0);
+    world_sacred_camera_begin(a);
+    log_event("world_sacred_pause",(u32)(uptr)a,(u32)(real(a,FRAME)*1000),
+              sample_sequence,WORLD_SACRED_COUNTER_PAUSE);
+}
+#endif
 #include "world_audio.inc"
 #if ML_WORLD_PRESENTATION
 #include "world_simple_fx.inc"
@@ -273,7 +496,17 @@ static unsigned world_ready(void *a)
     void *bank=r?(void *)(uptr)word(r,0x64):0;
     void *h=(void *)(uptr)word(a,0x3198),*s=(void *)(uptr)word(a,0x319c);
     void *hdp=h?(void *)(uptr)word(h,0x64):0,*hts=s?(void *)(uptr)word(s,0x64):0;
-    return bank&&word(bank,0)==0x00544d4c&&u16(bank,6)>246&&word(bank,8+246*4)&&
+    if(!bank||word(bank,0)!=0x00544d4c||u16(bank,6)<=246||!word(bank,8+246*4))return 0;
+#if ML_WORLD_STYLE_ENHANCED
+    if(u16(bank,6)<=WORLD_SACRED_STEP_LAST_SLOT)return 0;
+    for(unsigned slot=WORLD_SACRED_FIRST_SLOT;slot<=WORLD_DRAW_DOUBLE_SLOT;++slot)
+        if(!word(bank,8+4*slot))return 0;
+    for(unsigned slot=WORLD_SACRED_STEP_FIRST_SLOT;slot<=WORLD_SACRED_STEP_LAST_SLOT;++slot)
+        if(!word(bank,8+4*slot))return 0;
+    for(unsigned source=W_SACRED_UPPER_FROM_RELEASE;source<=W_SACRED_SPIRIT_TWO_FROM_AUTO;++source)
+        if(!word(bank,8+4*w_clip(source)->slot))return 0;
+#endif
+    return
         hdp&&word(hdp,0)==0x00504448&&word(hdp,8)>=WORLD_HIT_COUNT&&
         hts&&word(hts,0)==0x00535448&&word(hts,8)>=WORLD_SHAPE_COUNT;
 }
@@ -323,8 +556,7 @@ static void world_back_roll_end(void *a)
 static void world_pay(void *a,WDecision d)
 {
     if(d.rank_delta)((void (*)(void *,int))(main_base+0x119ed98))(a,d.rank_delta);
-    /* Native gauge subtraction can refuse during GU's no-cost timer. Foresight
-     * spends the whole source gauge, including its full-gauge glow timer. */
+    /* A clear spends the gauge and its ordinary full-gauge timer together. */
     if(d.gauge_clear){put(a,0x2780,0);set_real(a,0x3334,0);}
     if(d.gauge_delta){int next=(int)word(a,0x2780)+d.gauge_delta;put(a,0x2780,next<0?0:next>100?100:(unsigned)next);}
     if(d.gauge_fill)((void (*)(void *,int,int))(main_base+0x2a309c))(a,100,-1);
@@ -333,6 +565,9 @@ static void world_pay(void *a,WDecision d)
 static void world_cleanup(void *a)
 {
     world_close_hit(a);world_counter_seen=0;world_detector_clear();
+#if ML_WORLD_STYLE_ENHANCED
+    world_sacred_pause=0;
+#endif
     if(world_bound&&world_bound_actor==(u32)(uptr)a){
         set_real(a,0x50c,1);set_real(a,0x14b0,1);
         for(unsigned i=0;i<4;++i)put(a,0x1100+4*i,0);
@@ -343,12 +578,18 @@ static float world_motion_speed(float frame,const WEvent *e)
 {
     float speed=w_float(world.source,W_FLOAT_SPEED,frame);
     if(ML_WORLD_STYLE_ENHANCED&&world.move==W_THRUST)return speed*1.4f;
+#if ML_WORLD_STYLE_ENHANCED
+    if(world.move==W_SACRED&&w_sacred_is_step(world.source))
+        return WORLD_SACRED_STEP_SPEED;
+    if(world.move==W_SACRED&&world.source==W_SACRED_MANUAL&&world_sacred_pause>0)
+        return 0;
+    if(world.move==W_SHEATHE||world.move==W_SHEATHE_END||
+       (world.move==W_SACRED&&(world.source==W_SACRED_CLOSE||world.source==W_SACRED_CHARGE)))
+        return speed*WORLD_RISE_QUICK_SHEATHE_3;
+#endif
     /* Default to World's Quick Sheathe 3 during its flagged start phase:
      * 1 + (1.4 - 1) * wp03_param8b0(0.4). Do not stack GU's skill again. */
-    if(world.move==W_SHEATHE){
-        if(e->common2&0x80000u)speed*=1.16f;
-        if(ML_WORLD_STYLE_ENHANCED)speed*=1.20f;
-    }
+    if(world.move==W_SHEATHE&&e&&(e->common2&0x80000u))speed*=1.16f;
     return speed;
 }
 static void world_hit_tick(void *a,const WEvent *e)
@@ -368,6 +609,13 @@ static void world_hit_tick(void *a,const WEvent *e)
     ((void (*)(void *,u32,u32,u32))(main_base+0x2b7240))(a,0,hit->hit,0);
     world_attack_id=u16(a,0x3054);world_attack_actor=(u32)(uptr)a;world_attack_owned=1;
     put(a,0x30a8,hit->shape);
+#if ML_WORLD_STYLE_ENHANCED
+    /* Sunbreak IgnoreKijinLv on 170/171/172. GU's attack initializer
+     * scales the first MV field by the remaining Spirit colour at 4b7a2c.
+     * The second field still holds the raw value from the same HDP row. */
+    if(world.move==W_SACRED&&e->hit>=W_SACRED_UNCHARGED_HIT)
+        *(uint16_t *)((uptr)a+0x3058)=u16(a,0x30bc);
+#endif
 #if ML_WORLD_PRESENTATION
     if(world.move==W_BIG&&(!ML_WORLD_STYLE_ENHANCED||world.counter_success||world_counter_seen))
         *(uint16_t *)((uptr)a+0x3072)=0;
@@ -377,12 +625,79 @@ static void world_hit_tick(void *a,const WEvent *e)
         put(a,0x3050,word(a,0x3050)|0x08000000u);
     log_event("world_hit_open",(u32)(uptr)a,e->hit,hit->hit,(u32)real(a,FRAME));
 }
+#if ML_WORLD_STYLE_ENHANCED
+static void world_sacred_hit_tick(void *a)
+{
+    /* RCOL 66-71 uses the local clock of each attack motion. */
+    float frame=real(a,FRAME);
+    int hit=-1;
+    switch(world.source){
+    case W_SACRED_AUTO:
+        if(frame>=4&&frame<18)hit=W_SACRED_AUTO_HIT;
+        break;
+    case W_SACRED_MANUAL:
+        if(frame>=6&&frame<20)hit=W_SACRED_MANUAL_HIT;
+        break;
+    case W_SACRED_RELEASE:
+        if(frame>=6&&frame<20)hit=world.sacred_charge?W_SACRED_FIRST_HIT:W_SACRED_UNCHARGED_HIT;
+        break;
+    case W_SACRED_FINISH:
+    case W_SACRED_FINAL:
+        if(frame>=24&&frame<35)hit=W_SACRED_SECOND_HIT;
+        else if(world.source==W_SACRED_FINAL&&frame>=52&&frame<62)hit=W_SACRED_THIRD_HIT;
+        break;
+    }
+    if(hit>=0&&hit!=world_hit)
+        log_event("world_sacred_hit_frame",(u32)(uptr)a,world.source,hit,(u32)(frame*1000));
+    world_hit_tick(a,&(WEvent){.hit=hit});
+}
+static void world_draw_double_hit_tick(void *a)
+{
+    float frame=real(a,FRAME);
+    /* MOT125's RCOL requests 31 and 32 each stay active for ten frames. */
+    int hit=frame>=28&&frame<38?W_DRAW_DOUBLE_FIRST_HIT:
+        frame>=48&&frame<58?W_DRAW_DOUBLE_SECOND_HIT:-1;
+    world_hit_tick(a,&(WEvent){.hit=hit});
+}
+static void world_dividing_hit_tick(void *a)
+{
+    unsigned offset=w_dividing_recovery_offset(u16(a,MOTION));
+    if(!offset||u16(a,STATE)!=16||u16(a,ACTION)!=WORLD_DIVIDING_ACTION||(int16_t)u16(a,HP)<=0){
+        if(world_hit==W_DIVIDING_HIT)world_close_hit(a);
+        return;
+    }
+    if(!world_ready(a))return;
+    /* 315/316 join MOT111 at F22. The native action starts its attack
+     * during the windup, so use RCOL 28 on the imported blade path. */
+    float frame=real(a,FRAME)-offset;
+    if(frame<23||frame>=35){
+        if(world_hit==W_DIVIDING_HIT)world_close_hit(a);
+        *(unsigned char *)((uptr)a+0x3025)=0;
+        return;
+    }
+    if(world_hit==W_DIVIDING_HIT&&u16(a,0x3054)!=world_attack_id)world_close_hit(a);
+    world_hit_tick(a,&(WEvent){.hit=W_DIVIDING_HIT});
+}
+#endif
 static void world_commit(void *a,WDecision d)
 {
     unsigned owned_abort=d.kind==W_ABORT && world_bound && world_bound_actor==(u32)(uptr)a &&
         u16(a,STATE)==16 && u16(a,ACTION)==world_bound_action;
     unsigned gauge_before=word(a,0x2780);
     world_pay(a,d);
+#if ML_WORLD_STYLE_ENHANCED
+    if(world.move==W_SACRED&&(d.rank_delta||d.gauge_delta)){
+        log_event("world_sacred_meter",(u32)(uptr)a,world.source,world.sacred_charge,
+            (((unsigned (*)(void *))(main_base+0x119ed80))(a)<<16)|word(a,0x2780));
+#if ML_WORLD_PRESENTATION
+        if((world.source==W_SACRED_CHARGE||world.source==W_SACRED_CHARGE_LOOP||
+            w_sacred_is_step(world.source))&&d.rank_delta<0){
+            world_rise_charge_flash(a,world.sacred_charge,world.sacred_frame);
+            world_sacred_charge_audio(a,world.sacred_charge);
+        }
+#endif
+    }
+#endif
 #if ML_WORLD_INPUT_VM
     if(d.kind==W_ENTER && d.move==W_GROUND && world.ground_node==1)
         log_event("world_spirit_charge",(u32)(uptr)a,gauge_before,word(a,0x2780),world.spirit_paid);
@@ -433,6 +748,10 @@ static void world_commit(void *a,WDecision d)
         world_entry_blend=d.motion_contract?d.blend:world_iai_blend(d.source,w_source(u16(a,MOTION)),real(a,FRAME));
         world_entry_start=d.motion_contract?d.start:0;world_entry_speed=d.motion_contract?d.speed:1;
         put(a,HEADING,d.heading);put(a,TARGET,d.heading);
+#if ML_WORLD_STYLE_ENHANCED
+        if(d.kind==W_ENTER&&d.move==W_DRAW_DOUBLE&&!(byte(a,DRAWN)&1))
+            ((void (*)(void *,unsigned))(main_base+0x2a2560))(a,1);
+#endif
         if(d.kind==W_ENTER)virtual_request(a,16,w_action(d.move),0);
         log_event("world_enter",(u32)(uptr)a,d.move,d.source,d.slot);
     }else if(d.kind==W_NATIVE){
@@ -440,6 +759,14 @@ static void world_commit(void *a,WDecision d)
         unsigned flags=d.native_action>=16?0x8000:0;
         /* Adept's native plcmd 067a submits action 67 with ActParam zero. */
         if(d.native_action==WORLD_RECKONING_ACTION)flags=0;
+#if ML_WORLD_STYLE_ENHANCED
+        if(d.native_action==WORLD_DIVIDING_REQUEST){
+            flags=0;
+            world_dividing.actor=a;
+            world_dividing.slot=d.dividing_step?WORLD_DIVIDING_STEP_SLOT:WORLD_DIVIDING_STILL_SLOT;
+        }
+        if(d.native_action==26&&w_spirit_two(u16(a,STATE),u16(a,ACTION),u16(a,MOTION)))flags=0x1000;
+#endif
         if((d.native_action==16||d.native_action==17)&&(u16(a,MOTION)==0x569||u16(a,MOTION)==0x56b)){
             /* Preserve the observed native solo-R request's turn flags.
              *2ab670 consumes1000/8000 differently when adjusting heading. */
@@ -447,7 +774,11 @@ static void world_commit(void *a,WDecision d)
             log_event("world_chord_solo",(u32)(uptr)a,d.native_action,flags,0);
         }
         put(a,HEADING,d.heading);put(a,TARGET,d.heading);
-        virtual_request(a,16,d.native_action,flags);
+        unsigned state=16;
+#if ML_WORLD_STYLE_ENHANCED
+        if(d.native_state)state=d.native_state;
+#endif
+        virtual_request(a,state,d.native_action,flags);
         world_loop_heading(a);
     }else if(d.kind==W_NATIVE_R){
         unsigned current=u16(a,ACTION),previous=u16(a,0x250c),gauge=word(a,0x2780),target=0;
@@ -462,15 +793,17 @@ static void world_commit(void *a,WDecision d)
     }else if(d.kind==W_ROLL){
         if(d.slot==WORLD_BACK_ROLL_SLOT)world_back_roll_arm(a,d.heading);
         put(a,HEADING,d.heading);put(a,TARGET,d.heading);
-        virtual_request(a,1,6,12);
+        virtual_request(a,1,d.native_action?d.native_action:6,12);
     }else if(d.kind==W_PUT_AWAY){
         /* Native state owns the weapon flag, sockets and end transition. */
 #if ML_WORLD_STYLE_ENHANCED
-        unsigned reckoning=u16(a,ACTION)==WORLD_RECKONING_ACTION;
-        world_iai_put_away.actor=a;
-        world_iai_put_away.epoch=byte(a,AREA);
-        world_iai_put_away.playback_rate=0;
-        if(reckoning)log_event("world_reckoning_sheathe",(u32)(uptr)a,u16(a,MOTION),(u32)real(a,FRAME),0);
+        if(d.move!=W_SCROLL_SWAP){
+            unsigned reckoning=u16(a,ACTION)==WORLD_RECKONING_ACTION;
+            world_iai_put_away.actor=a;
+            world_iai_put_away.epoch=byte(a,AREA);
+            world_iai_put_away.rate_set=0;
+            if(reckoning)log_event("world_reckoning_sheathe",(u32)(uptr)a,u16(a,MOTION),(u32)real(a,FRAME),0);
+        }
 #endif
         virtual_request(a,1,2,0);
     }
@@ -496,17 +829,36 @@ static unsigned world_request(void *a,unsigned state,unsigned action,unsigned fl
             log_event("world_step_down",(u32)(uptr)a,(u32)(drop*100),action,(u32)real(a,FRAME));return 1;
         }
     }
-    if(world_damage_depth&&world_armor>0&&(int16_t)u16(a,HP)>0&&
-       (state==4||state==8||state==64))return 1;
+    if((int16_t)u16(a,HP)>0&&(state==4||state==8||state==64)){
+#if ML_WORLD_STYLE_ENHANCED
+        if(world_impact_armor_depth){
+            /* Native damage consumes these thresholds when picking KO,
+             * sleep, paralysis and other status reactions. Keep them live. */
+            if(word(a,0x2898)<50&&!word(a,0x28a4)&&!word(a,0x28ac)&&
+               !word(a,0x2940)&&!word(a,0x2924))return 1;
+        }else if(world_damage_depth&&world_rise_damage_rate)return 1;
+#endif
+        if(world_damage_depth&&world_armor>0)return 1;
+    }
 #if ML_WORLD_INPUT_VM
     unsigned attack=state==16&&w_guild_attack(action);
     /* Native stick+B uses side rolls 13/14 before the combo VM runs. */
     unsigned roll=state==1&&(action==6||action==13||action==14);
+#if ML_WORLD_STYLE_ENHANCED
+    unsigned spirit_two=!world.move&&!(word(a,AIR)&0x400)&&
+        w_spirit_two(u16(a,STATE),u16(a,ACTION),u16(a,MOTION));
+    if(spirit_two&&state==16&&action==26&&world_ready(a))return 1;
+    if(!world.move&&state==1&&action==2&&(held&ML_Y)&&
+       (spirit_two||world.spirit_y_held)&&world_ready(a)){
+        world.spirit_y_held=1;
+        return 1;
+    }
+#endif
     if(ML_WORLD_STYLE_ENHANCED&&state==1&&action==2&&held==ML_Y&&u16(a,STATE)==16&&
        (world.move==W_FORESIGHT||(u16(a,ACTION)==WORLD_RECKONING_ACTION&&u16(a,MOTION)==WORLD_RECKONING_MOTION)))
         return 1;
     if(world.move){
-        unsigned put_away=ML_WORLD_STYLE_ENHANCED&&world.move==W_BIG&&state==1&&action==2;
+        unsigned put_away=ML_WORLD_STYLE_ENHANCED&&(world.move==W_BIG||world.move==W_SCROLL_SWAP)&&state==1&&action==2;
         if((attack||roll||put_away||(state==1&&action==0)) &&
            u16(a,STATE)==16 && u16(a,ACTION)==w_action(world.move))return 1;
         world_physics_end(a);
@@ -643,19 +995,88 @@ static unsigned world_request(void *a,unsigned state,unsigned action,unsigned fl
 #endif
 }
 #if ML_WORLD_INPUT_VM
+#if ML_WORLD_STYLE_ENHANCED
+enum { GU_ART_SELECTION=0x2754, GU_ART_NO_SLOT=3, GU_ART_INPUT_FIRST=0x40 };
+static struct { unsigned bind,actor,epoch,page,slot; } world_scroll_art;
+
+static unsigned world_scroll_art_slot(void *a)
+{
+    /* Same logical inputs as GU predicate 19, including the combined third
+     * art input. Use the actor's native mapping for controller and touch. */
+    typedef u32 (*ReadInput)(void *,u32);
+    ReadInput read=(ReadInput)(uptr)word((void *)(uptr)word(a,0),0x2e8);
+    for(unsigned slot=0;slot<GU_ART_NO_SLOT;++slot){
+        unsigned input=read(a,GU_ART_INPUT_FIRST+slot);
+        if(slot==2?input==1:input!=0)return slot;
+    }
+    return GU_ART_NO_SLOT;
+}
+#endif
+
 static unsigned world_try_hunter_art(void *a,const WObservation *o)
 {
+#if ML_WORLD_STYLE_ENHANCED
+    const MLObservation *base=&o->base;
+    unsigned replay=GU_ART_NO_SLOT;
+    if(world.move!=W_SCROLL_SWAP||!world_bound||!o->alive||!o->grounded||!o->resources_ready||
+       world_scroll_art.bind!=bind_generation||world_scroll_art.actor!=base->actor||
+       world_scroll_art.epoch!=base->epoch||world_scroll_art.page!=o->blue_scroll)
+        world_scroll_art.slot=GU_ART_NO_SLOT;
+#endif
     if(!world_bound||!o->alive||!o->grounded||
        o->base.native_action!=w_action(world.move)||o->base.motion!=0x500+world.slot||
        !w_private(o->state,o->base.native_action)||word(a,0x24a8))return 0;
 
-    const WEvent *e=w_event(world.source,o->base.animation_frame);
-    if(!e||e->hit>=0)return 0;
-    unsigned roll=(e->input[WI_ROLL.word]>>WI_ROLL.shift)&3;
-    unsigned spirit=(e->input[WI_R.word]>>WI_R.shift)&3;
-    unsigned recovery=world.move==W_GROUND?roll==3:
-        world.move==W_FORESIGHT?(roll||spirit==3):
-        (world.move==W_THRUST||world.move==W_LAND||world.move==W_SMALL||world.move==W_BIG)&&roll;
+    unsigned recovery=0;
+#if ML_WORLD_STYLE_ENHANCED
+    if(world.move==W_SCROLL_SWAP){
+        /* Match the existing attack follow-up windows. The back-evade slot
+         * also serves manual dodges, so require the successful counter bind. */
+        const unsigned source=world.source;
+        unsigned open=source==W_SWAP_DRAWN?WORLD_SWAP_DRAWN_FOLLOW:
+            source==W_SWAP_SHEATHED?WORLD_SWAP_SHEATHED_FOLLOW:0;
+        if(source==W_SWAP_EVADE_BACK&&world_redirection.actor==a&&
+           world_redirection.epoch==o->base.epoch&&world_redirection.evade_bind==bind_generation)
+            open=WORLD_SWAP_EVADE_FOLLOW;
+        if(!open||o->scroll_redirection||!o->resources_ready)return 0;
+        const float frame=base->animation_frame;
+        const unsigned evade=source==W_SWAP_DRAWN?WORLD_SWAP_DRAWN_EVADE:open;
+        const unsigned fresh_b=world.sample!=base->sample_sequence&&
+            !(world.previous_held&ML_B)&&(base->held&~world.consumed)==ML_B;
+        /* The existing B buffer owns recovery as soon as an affordable
+         * Dodge/Swap Evade has been requested inside its own window. */
+        if(o->stamina>=WORLD_SWAP_EVADE_STAMINA&&
+           (world.swap_follow==ML_B||(fresh_b&&frame>=evade-WORLD_SWAP_FOLLOW_BUFFER))){
+            world_scroll_art.slot=GU_ART_NO_SLOT;
+            return 0;
+        }
+        if(frame<open){
+            if(frame>=open-WORLD_SWAP_FOLLOW_BUFFER){
+                const unsigned slot=world_scroll_art_slot(a);
+                if(slot<GU_ART_NO_SLOT){
+                    world_scroll_art.bind=bind_generation;
+                    world_scroll_art.actor=base->actor;
+                    world_scroll_art.epoch=base->epoch;
+                    world_scroll_art.page=o->blue_scroll;
+                    world_scroll_art.slot=slot;
+                }
+            }
+            return 0;
+        }
+        replay=world_scroll_art.slot;
+        world_scroll_art.slot=GU_ART_NO_SLOT;
+        recovery=1;
+    }else
+#endif
+    {
+        const WEvent *e=w_event(world.source,o->base.animation_frame);
+        if(!e||e->hit>=0)return 0;
+        unsigned roll=(e->input[WI_ROLL.word]>>WI_ROLL.shift)&3;
+        unsigned spirit=(e->input[WI_R.word]>>WI_R.shift)&3;
+        recovery=world.move==W_GROUND?roll==3:
+            world.move==W_FORESIGHT?(roll||spirit==3):
+            (world.move==W_THRUST||world.move==W_LAND||world.move==W_SMALL||world.move==W_BIG)&&roll;
+    }
     if(!recovery)return 0;
 
     /* Supply the ordinary GU Hunter Art command to its own evaluator during
@@ -668,15 +1089,37 @@ static unsigned world_try_hunter_art(void *a,const WObservation *o)
     u32 table[]={0,0,1,0,0,(u32)(uptr)&entry};
     unsigned char *latched=(unsigned char *)((uptr)a+0x24b0);
     unsigned saved=*latched,source=world.source;
+#if ML_WORLD_STYLE_ENHANCED
+    const unsigned selection=word(a,GU_ART_SELECTION);
+    /* The native predicate rechecks this slot against the equipped art and
+     * its live charge. The ordinary action path still owns the deduction. */
+    if(replay<GU_ART_NO_SLOT)put(a,GU_ART_SELECTION,replay);
+#endif
     *latched=0;put(a,0x24a8,(u32)(uptr)table);
     ((u32 (*)(void *))(main_base+0x2e9d54))(a);
     if(word(a,0x24a8)==(u32)(uptr)table){
         put(a,0x24a8,0);*latched=saved;
     }
-    if(u16(a,STATE)==16&&u16(a,ACTION)==o->base.native_action)return 0;
+    if(u16(a,STATE)==16&&u16(a,ACTION)==o->base.native_action){
+#if ML_WORLD_STYLE_ENHANCED
+        if(replay<GU_ART_NO_SLOT)put(a,GU_ART_SELECTION,selection);
+#endif
+        return 0;
+    }
     log_event("world_hunter_art",o->base.actor,source,(u32)(o->base.animation_frame*1000),
         (u16(a,STATE)<<16)|u16(a,ACTION));
     return 1;
+}
+#endif
+#if ML_WORLD_STYLE_ENHANCED
+static void world_evade_spend(void *a,float cost)
+{
+    /* Native roll subtraction applies the hunter's stamina skills and buffs. */
+    typedef void (__attribute__((pcs("aapcs-vfp"))) *Stamina)(void *,float);
+    float before=real(a,0x13e0);
+    ((Stamina)(main_base+0x2a5ce4))(a,-cost);
+    log_event("world_evade_stamina",(u32)(uptr)a,world.source,
+              (u32)(before*1000),(u32)(real(a,0x13e0)*1000));
 }
 #endif
 static unsigned world_bind_pending(void *a,unsigned magnitude)
@@ -690,12 +1133,18 @@ static unsigned world_bind_pending(void *a,unsigned magnitude)
      * clock while poses blend (default GU freezes it until blend ends).
      * Keep the source duration, frame0 and unmodified event clock. */
     float speed=world_entry_speed;
-    if(ML_WORLD_STYLE_ENHANCED&&world.move==W_SHEATHE){
-        const WEvent *e=w_event(world.source,world_entry_start);
-        if(e)speed=world_motion_speed(world_entry_start,e);
-    }
+    if(ML_WORLD_STYLE_ENHANCED&&(world.move==W_SHEATHE||world.move==W_SHEATHE_END||world.move==W_SACRED))
+        speed=world_motion_speed(world_entry_start,w_event(world.source,world_entry_start));
     original_layer(a,0,5000+world.slot,world_entry_blend>0?0x81:0,
                    world_entry_blend>2?world_entry_blend-2:0,world_entry_start,speed);
+#if ML_WORLD_STYLE_ENHANCED
+    if(world.move==W_SACRED||world.move==W_SCROLL_SWAP){
+        /* The original-layer call bypasses layer(), including its generation
+         * update. A repeated step still starts a fresh clip and cue cursor. */
+        if(bind_actor!=a){bind_actor=a;bind_generation=0;}
+        ++bind_generation;
+    }
+#endif
     log_event("world_blend",(u32)(uptr)a,world.source,(u32)world_entry_blend,(u32)real(a,0x4f4));
     /* Stock common action1:2 uses vtable46c / 2a2560(a,0) to sheath.
      * Keep its packed flags intact while playing source cIaigiriWpOff312. */
@@ -703,6 +1152,34 @@ static unsigned world_bind_pending(void *a,unsigned magnitude)
         ((void (*)(void *,unsigned))(main_base+0x2a2560))(a,0);
     world_physics_begin(a,world.move,magnitude);
     world_bound=1;world_bound_action=w_action(world.move);world_bound_actor=(u32)(uptr)a;
+#if ML_WORLD_STYLE_ENHANCED
+    if(world.move==W_SCROLL_SWAP&&u16(a,MOTION)==0x500+world.slot){
+        if(world_scroll_apply(a,world.swap_page)){
+            world_redirection.actor=a;
+            world_redirection.epoch=byte(a,AREA);
+            world_redirection.state=REDIRECTION_WAIT;
+            world_redirection.monster_cursor=~0u;
+        }
+        world.swap_page=0;
+        if(w_swap_is_evade(world.source)){
+            /* The four Sunbreak evade nodes enter weapon-on status even
+             * when reached from the sheathed swap. */
+            unsigned was_sheathed=!(byte(a,DRAWN)&1);
+#if ML_WORLD_PRESENTATION
+            /* EPV9000 uses SetEffectSpecial(OldState=WeaponOff). */
+            world_rise_evade_off_binding=was_sheathed?bind_generation:0;
+#endif
+            if(was_sheathed)
+                ((void (*)(void *,unsigned))(main_base+0x2a2560))(a,1);
+            if(world.source==W_SWAP_EVADE_BACK&&world_redirection.state==REDIRECTION_BACK){
+                world_redirection.state=0;
+                world_redirection.evade_bind=bind_generation;
+            }else
+                world_evade_spend(a,WORLD_SWAP_EVADE_STAMINA);
+        }
+    }else if(world.move==W_SACRED&&w_sacred_is_step(world.source)&&u16(a,MOTION)==0x500+world.slot)
+        world_evade_spend(a,WORLD_SACRED_STEP_STAMINA);
+#endif
 #if ML_WORLD_AUDIO_PROBE || ML_WORLD_PRESENTATION
     world_audio_begin(a);
 #endif
@@ -760,10 +1237,11 @@ static void world_art_sheathe_input(void *a,const MLObservation *o)
     if(!pad_valid||(int16_t)u16(a,HP)<=0||(word(a,AIR)&0x400)||world.move){
         world_art_input_reset(o);return;
     }
-    if(s->sample!=o->sample_sequence){
+    unsigned fresh=s->sample!=o->sample_sequence;
+    float dt=o->simulation_delta;
+    if(!(dt>0&&dt<30))dt=1;
+    if(fresh){
         s->sample=o->sample_sequence;
-        float dt=o->simulation_delta;
-        if(!(dt>0&&dt<30))dt=1;
         s->buffer-=dt;s->handoff-=dt;s->native_b.wait-=dt;
     }
     unsigned state=u16(a,STATE),family=world_art_family(state,o),previous=s->held;
@@ -849,6 +1327,8 @@ static unsigned world_art_sheathe_complete(void *a)
         ((void (*)(void *,unsigned))(main_base+0x2a2560))(a,1);
     WObservation o={.base=observe(a,1),.state=u16(a,STATE),.drawn=1,.alive=1,.grounded=1,.resources_ready=1};
     o.rank=((unsigned (*)(void *))(main_base+0x119ed80))(a);
+    o.blue_scroll=world_scroll.blue;
+    o.setting_changes=world_settings_active;
     WDecision d=w_art_sheathe(&world,&o);
     world_commit(a,d);w_input_finish(&world,&o,d);
     world_bind_pending(a,o.base.magnitude);
@@ -882,8 +1362,132 @@ static u32 world_art_update(void *a,const MLObservation *o,u32 b,u32 c,u32 d,Nat
     return result;
 }
 #endif
+#if ML_WORLD_STYLE_ENHANCED
+typedef struct {unsigned open,pre;} ScrollAttackWindow;
+
+static ScrollAttackWindow world_scroll_ground_window(unsigned source,unsigned action)
+{
+    /* Switch patch_015 #43, LongSword Cmd196. GU shares the frame clock of
+     * these source clips. The GU and Rise IDs for thrust/upper/spirit differ. */
+    switch(source){
+    case 101:return (ScrollAttackWindow){76,action==3?4:16}; /* Rise 101 */
+    case 102:return (ScrollAttackWindow){66,10};            /* Rise 102 */
+    case 103:return (ScrollAttackWindow){76,8};             /* Rise 103 */
+    case 105:case 112:return (ScrollAttackWindow){34,10};   /* Rise 104/104_1 */
+    case 107:return (ScrollAttackWindow){40,12};            /* Rise 105 */
+    case 104:return (ScrollAttackWindow){56,10};            /* Rise 106 */
+    case 106:return (ScrollAttackWindow){48,10};            /* Rise 107 */
+    case 108:return (ScrollAttackWindow){110,16};           /* Rise 108 */
+    case 110:return (ScrollAttackWindow){48,4};             /* Rise 110 */
+    case 127:case 128:return (ScrollAttackWindow){72,8};    /* Rise 113/114 */
+    case 149:return (ScrollAttackWindow){66,8};             /* Rise jump slash landing */
+    default:return (ScrollAttackWindow){0};
+    }
+}
+
+static unsigned world_scroll_context(void *a,ScrollAttackWindow *attack)
+{
+    unsigned state=u16(a,STATE),action=u16(a,ACTION),motion=u16(a,MOTION);
+    if(world.move){
+        if(!world_bound||world.actor!=(u32)(uptr)a||world.epoch!=byte(a,AREA)||
+           state!=16||action!=w_action(world.move)||motion!=0x500+world.slot)return 0;
+        if(world.move==W_SACRED)return SCROLL_FROM_SACRED;
+        switch(world.move){
+        case W_FORESIGHT:
+            if(world.source==140)*attack=(ScrollAttackWindow){38,20}; /* Rise 147 middle cancel */
+            break;
+        case W_SMALL:
+            if(world.source==307)*attack=(ScrollAttackWindow){52,5}; /* Rise 154 */
+            break;
+        case W_BIG:
+            if(world.source>=308&&world.source<=311)*attack=(ScrollAttackWindow){76,10}; /* Rise 155 */
+            break;
+        case W_DRAW_DOUBLE:*attack=(ScrollAttackWindow){60,5};break; /* Rise 125 */
+        case W_GROUND:*attack=world_scroll_ground_window(world.source,action);break;
+        }
+    }else if((state==1||state==2)&&action<=5){
+        return SCROLL_FROM_IDLE;
+    }else if(byte(a,DRAWN)&1){
+        if(state==16){
+            if(action==WORLD_DIVIDING_ACTION&&w_dividing_motion(motion))
+                *attack=(ScrollAttackWindow){40+w_dividing_recovery_offset(motion),16};
+            else if(action>=72&&action<=75&&(motion==0x59a||motion==0x59c))
+                /* GU's ground recovery after the air hit. Rise uses 119 or 122. */
+                *attack=(ScrollAttackWindow){motion==0x59a?12:16,10};
+            else *attack=world_scroll_ground_window(w_guild_source(state,action,motion),action);
+        }else if(state==1){
+            if(action==6&&motion==28)*attack=(ScrollAttackWindow){32,10};
+            if(action==6&&motion==WORLD_BACK_ROLL_MOTION)*attack=(ScrollAttackWindow){60,10};
+            if((action==13||action==14)&&(motion==0x50c||motion==0x50d))
+                *attack=(ScrollAttackWindow){43,10};
+        }
+    }
+    return attack->open?SCROLL_FROM_ATTACK:0;
+}
+
+static unsigned world_scroll_stage(unsigned context,ScrollAttackWindow attack,float request,float now)
+{
+    if(context==SCROLL_FROM_SACRED)return w_sacred_scroll_stage(&world,request,now);
+    if(context==SCROLL_FROM_IDLE)return 2;
+    if(context!=SCROLL_FROM_ATTACK||request<attack.open-attack.pre)return 0;
+    return now>=attack.open?2:1;
+}
+
+static unsigned world_scroll_swap_ready(void *a)
+{
+    /* Preserve the rest of the enhanced moveset if an older ARC is installed. */
+    void *resource=(void *)(uptr)word(a,0xf04+20);
+    void *bank=(void *)(uptr)word(resource,0x64);
+    for(unsigned source=W_SWAP_DRAWN;source<=W_SWAP_SPIRIT_START;++source){
+        const WClip *clip=w_clip(source);
+        const void *header=(const void *)(uptr)word(bank,8+4*clip->slot);
+        if(!header||word(header,8)!=clip->length)return 0;
+    }
+    return 1;
+}
+
+static unsigned world_scroll_chord_window(void *a)
+{
+    ScrollAttackWindow attack={0};
+    const unsigned context=world_scroll_context(a,&attack);
+    const float frame=real(a,FRAME);
+    if(!context||!(frame>=0&&frame<100000)||(word(a,AIR)&0x400)||world_iai_put_away.actor==a)return 0;
+    if(!world_scroll_stage(context,attack,frame,frame))return 0;
+    return world_ready(a)&&world_scroll_swap_ready(a)?context:0;
+}
+
+static unsigned world_scroll_target(void *a,const WObservation *o)
+{
+    if(world_scroll.actor!=a||!world_scroll.pending)return 0;
+    const MLObservation *b=&o->base;
+    if(!o->alive||world_scroll_menu_open()||world_scroll.request_epoch!=b->epoch){
+        world_scroll.pending=0;
+        return 0;
+    }
+    ScrollAttackWindow attack={0};
+    const unsigned context=world_scroll_context(a,&attack);
+    const unsigned same_motion=world_scroll.request_motion==b->motion&&
+        world_scroll.request_bind==b->bind_generation&&world_scroll.request_action==b->native_action;
+    /* An attack's buffered cancel belongs to its own motion, including a
+     * D-pad request accepted in that window. */
+    if(world_scroll.request_from&&(world_scroll.request_from!=context||
+       (context!=SCROLL_FROM_IDLE&&!same_motion)||!o->grounded||!o->resources_ready)){
+        world_scroll.pending=0;
+        return 0;
+    }
+    if(!context||!o->grounded||!o->resources_ready)return 0;
+    if(context!=SCROLL_FROM_IDLE&&!same_motion)return 0;
+    unsigned stage=world_scroll_stage(context,attack,world_scroll.request_frame,b->animation_frame);
+    if(!stage)world_scroll.pending=0;
+    if(stage!=2)return 0;
+    return world_scroll_swap_ready(a)?world_scroll.pending:0;
+}
+#endif
 static unsigned world_update(void *a,const MLObservation *b)
 {
+#if ML_WORLD_PRESENTATION && ML_WORLD_STYLE_ENHANCED
+    world_rise_audio_tick(a);
+#endif
 #if ML_WORLD_STYLE_ENHANCED
     if(world_iai_put_away_step(a,b))return 1;
 #endif
@@ -902,6 +1506,16 @@ static unsigned world_update(void *a,const MLObservation *b)
     WObservation o={.base=*b,.state=u16(a,STATE),.previous_weapon_action=u16(a,0x250c),.drawn=byte(a,DRAWN)&1,
         .alive=(int16_t)u16(a,HP)>0,.grounded=!(word(a,AIR)&0x400),
         .rank=((unsigned (*)(void *))(main_base+0x119ed80))(a),.resources_ready=world_ready(a)};
+#if ML_WORLD_STYLE_ENHANCED
+    unsigned sacred_owner=world.move==W_SACRED;
+    world_refresh_settings(a);
+    /* The stock buff query for Hunter Art IDs 98–100 and spirit subtraction
+     * both test this remaining duration. The ordinary full gauge uses 0x3334. */
+    o.blue_scroll=world_scroll.blue;
+    o.setting_changes=world_settings_active;
+    o.unhinged_spirit=real(a,0x3338)>0.0f;
+    o.stamina=real(a,0x13e0);
+#endif
     o.contact=world_contact(a);o.counter=world_counter_seen;
     /* These aerial actions use floor contact in place of the AIR ground bit. */
     unsigned aerial_spirit=o.state==16&&
@@ -919,6 +1533,18 @@ static unsigned world_update(void *a,const MLObservation *b)
     if(world_last_sample!=sample_sequence){
         world_last_sample=sample_sequence;float dt=o.base.simulation_delta/60.0f;
         if(dt>0&&dt<.5f){
+#if ML_WORLD_STYLE_ENHANCED
+            if(world_sacred_pause>0&&world_sacred_pause_sample!=sample_sequence){
+                /* Collision runs after GU has queued the next pose. Count
+                 * from the first actor tick with that pose already held. */
+                if(world_sacred_pause_started){
+                    world_sacred_pause-=o.base.simulation_delta;
+                    if(world_sacred_pause<=0)
+                        log_event("world_sacred_resume",(u32)(uptr)a,(u32)(real(a,FRAME)*1000),sample_sequence,0);
+                }
+                world_sacred_pause_started=1;
+            }
+#endif
             world_detector_tick(a,dt);
             if(o.alive&&o.resources_ready)world_follow_tick(a,dt);
             if(world_armor>0)world_armor-=dt;
@@ -946,6 +1572,10 @@ static unsigned world_update(void *a,const MLObservation *b)
         if(!o.alive||!o.resources_ready){world_normal_gauge_tenths=0;world_regen=world_helm_regen=world_armor=0;world_follow_clear();}
     }
     if(world_bind_pending(a,o.base.magnitude))o.base=observe(a,1);
+#if ML_WORLD_STYLE_ENHANCED
+    o.scroll_target=world_scroll_target(a,&o);
+    o.scroll_redirection=world_redirection_tick(a);
+#endif
     unsigned heading;
     if(w_rotation(&world,&o,&heading)){
         put(a,HEADING,heading);put(a,TARGET,heading);o.base.heading=heading;
@@ -974,13 +1604,17 @@ static unsigned world_update(void *a,const MLObservation *b)
     world_input_trace(a,&o);
 #endif
     world_commit(a,d);w_input_finish(&world,&o,d);
-    if(d.kind==W_ENTER){
-        unsigned sheathe=previous_source==105&&d.move==W_SHEATHE;
-        sheathe|=ML_WORLD_STYLE_ENHANCED&&previous_source>=308&&previous_source<=311&&d.move==W_SHEATHE;
+    unsigned private_handoff=0;
+#if ML_WORLD_STYLE_ENHANCED
+    private_handoff=(sacred_owner||d.move==W_SCROLL_SWAP)&&(d.kind==W_ENTER||d.kind==W_MOTION);
+#endif
+    if(d.kind==W_ENTER||private_handoff){
+        unsigned sheathe=(d.move==W_SHEATHE||d.move==W_SACRED)&&
+            (previous_source==105||(ML_WORLD_STYLE_ENHANCED&&previous_source>=308&&previous_source<=311));
         unsigned iai=(d.move==W_SMALL&&(iais_waiting&1))||(d.move==W_BIG&&(iais_waiting&2));
         iai|=ML_WORLD_STYLE_ENHANCED&&previous_source==306&&(d.move==W_SMALL||d.move==W_BIG);
         unsigned dive=previous_source==172&&d.move==W_DOWN&&o.base.animation_frame<60;
-        if((sheathe||iai||dive)&&world_bind_pending(a,o.base.magnitude)){
+        if((sheathe||iai||dive||private_handoff)&&world_bind_pending(a,o.base.magnitude)){
             log_event("world_input_bind",o.base.actor,previous_source,
                       (u32)(o.base.animation_frame*1000),(u32)(real(a,FRAME)*1000));
             o.base=observe(a,1);
@@ -1017,8 +1651,19 @@ static unsigned world_update(void *a,const MLObservation *b)
  #endif
     }
     if(world.move&&world_bound&&u16(a,MOTION)==0x500+world.slot){
-        const WEvent *e=w_event(world.source,real(a,FRAME));
-        if(e){float speed=world_motion_speed(real(a,FRAME),e);set_real(a,0x50c,speed);set_real(a,0x14b0,speed);world_hit_tick(a,e);}
+        float frame=real(a,FRAME);
+        const WEvent *e=w_event(world.source,frame);
+        /* Imported Sacred clips don't have World TIML events, but the
+         * native action update still resets its layer rate each tick. */
+        if(e||(ML_WORLD_STYLE_ENHANCED&&(world.move==W_SACRED||world.move==W_SCROLL_SWAP))){
+            float speed=world_motion_speed(frame,e);
+            set_real(a,0x50c,speed);set_real(a,0x14b0,speed);
+        }
+        if(e)world_hit_tick(a,e);
+#if ML_WORLD_STYLE_ENHANCED
+        if(world.move==W_SACRED)world_sacred_hit_tick(a);
+        if(world.move==W_DRAW_DOUBLE)world_draw_double_hit_tick(a);
+#endif
         world_physics_tick(a);
         if(world.move==W_SHEATHE&&real(a,FRAME)>=w_clip(world.source)->length-1){
             set_real(a,0x50c,0);set_real(a,0x14b0,0);
@@ -1053,6 +1698,8 @@ static unsigned world_install(void)
         {0x16c0c0,0xe92d4ff0u,0xe28db01cu},
         {0x171350,0xe92d4ff0u,0xe24dd004u},
 #if ML_WORLD_STYLE_ENHANCED
+        {0x2a5ce4,0xe92d4830u,0xed2d8b06u},
+        {0x24e54,0xe92d4ff0u,0xe24dd004u},
         {0x98ae4,0xe3050d66u,0xe19100f0u},
         {0x9d8b4,0xe92d4ff0u,0xe24dd004u},
         {0x9dbf8,0xe92d48f0u,0xe1a06000u},
@@ -1078,6 +1725,9 @@ static unsigned world_install(void)
         log_event("world_entry_refused",0x170968,monster_entry[0],monster_entry[1],0xe92d41f0u);return 0;
     }
 #if ML_WORLD_STYLE_ENHANCED
+    forge_hook_create((void *)(main_base+0x24e54),(void *)world_sacred_camera_update,
+        (void **)&world_original_sacred_camera_update);
+    if(!world_original_sacred_camera_update)return 0;
     forge_hook_create((void *)(main_base+0x98ae4),(void *)world_thrust_hp_sum,&world_original_hp_sum);
     if(!world_original_hp_sum)return 0;
     forge_hook_create((void *)(main_base+0x9d8b4),(void *)world_damage_event,(void **)&world_original_damage_event);
@@ -1091,6 +1741,9 @@ static unsigned world_install(void)
     forge_hook_create((void *)(main_base+0x2e846c),(void *)world_floor,(void **)&world_original_floor);
     forge_hook_create((void *)(main_base+0x169548),(void *)world_attack_scale,(void **)&world_original_attack_scale);
     forge_hook_create((void *)(main_base+0x64b414),(void *)world_spirit_hud,(void **)&world_original_spirit_hud);
+#if ML_WORLD_STYLE_ENHANCED
+    world_install_spirit_draw();
+#endif
     forge_hook_create((void *)(main_base+0x119eef0),(void *)world_timers,(void **)&world_original_timers);
     forge_hook_create((void *)(main_base+0x16db68),(void *)world_contact_stop,(void **)&world_original_contact_stop);
     forge_hook_create((void *)(main_base+0x16bb38),(void *)world_player_query,(void **)&world_original_player_query);

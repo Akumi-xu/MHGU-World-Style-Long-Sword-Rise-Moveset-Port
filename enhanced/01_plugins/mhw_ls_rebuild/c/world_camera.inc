@@ -12,6 +12,66 @@ static unsigned world_camera_origin[2];
 static int world_camera_delta[2];
 static float world_camera_age,world_camera_duration;
 
+#if ML_WORLD_STYLE_ENHANCED
+enum { WORLD_SACRED_CAMERA_FRAMES=20, WORLD_SACRED_CAMERA_SHIFT=30 };
+static void (*world_original_sacred_camera_update)(void *);
+static struct {
+    void *actor,*scope;
+    unsigned epoch,sample,applied,seen;
+    float age,original_depth;
+} world_sacred_camera;
+
+static void world_sacred_camera_begin(void *a)
+{
+    world_sacred_camera.actor=a;world_sacred_camera.epoch=byte(a,AREA);
+    world_sacred_camera.sample=sample_sequence;world_sacred_camera.age=0;
+    world_sacred_camera.seen=0;
+}
+
+static void world_sacred_camera_apply(void *camera)
+{
+    void *a=world_sacred_camera.actor;
+    if(world_sacred_camera.scope!=camera||!a)return;
+    if(world.move!=W_SACRED||world.source!=W_SACRED_MANUAL||
+       word(camera,0x85c)!=(u32)(uptr)a||!local_guild(a)||
+       byte(a,AREA)!=world_sacred_camera.epoch||(int16_t)u16(a,HP)<=0){
+        world_sacred_camera.actor=0;
+        return;
+    }
+    if(world_sacred_camera.sample!=sample_sequence){
+        float dt=real(a,0x1c);
+        world_sacred_camera.sample=sample_sequence;
+        if(world_sacred_camera.seen&&dt>0&&dt<30)world_sacred_camera.age+=dt;
+    }
+    if(world_sacred_camera.age>=WORLD_SACRED_CAMERA_FRAMES){
+        world_sacred_camera.actor=0;
+        log_event("world_sacred_camera_done",(u32)(uptr)a,sample_sequence,0,0);
+        return;
+    }
+    /* The normal camera update reads the local Z distance after 23d80.
+     * Apply the source dolly there and let GU build its own view matrix. */
+    float distance=real(camera,0x998),magnitude=distance<0?-distance:distance;
+    if(!(magnitude>WORLD_SACRED_CAMERA_SHIFT&&magnitude<10000))return;
+    float t=1-world_sacred_camera.age/WORLD_SACRED_CAMERA_FRAMES;
+    float shift=WORLD_SACRED_CAMERA_SHIFT*t*t;
+    world_sacred_camera.original_depth=distance;
+    set_real(camera,0x998,distance+(distance<0?shift:-shift));
+    if(!world_sacred_camera.seen)
+        log_event("world_sacred_camera",(u32)(uptr)a,(u32)(uptr)camera,(u32)(shift*1000),sample_sequence);
+    world_sacred_camera.applied=world_sacred_camera.seen=1;
+}
+
+static void world_sacred_camera_update(void *camera)
+{
+    if(!world_sacred_camera.actor){world_original_sacred_camera_update(camera);return;}
+    world_sacred_camera.scope=camera;
+    world_sacred_camera.applied=0;
+    world_original_sacred_camera_update(camera);
+    if(world_sacred_camera.applied)set_real(camera,0x998,world_sacred_camera.original_depth);
+    world_sacred_camera.scope=0;
+}
+#endif
+
 static unsigned world_direction(float x,float z)
 {
     float ax=x<0?-x:x,az=z<0?-z:z;
@@ -103,4 +163,7 @@ static void world_camera(void *camera)
     }
     /* Keep GU's floor/obstruction constraints and eye-position calculation. */
     world_original_camera(camera);
+#if ML_WORLD_STYLE_ENHANCED
+    world_sacred_camera_apply(camera);
+#endif
 }

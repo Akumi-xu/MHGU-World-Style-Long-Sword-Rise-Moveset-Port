@@ -1,16 +1,28 @@
-# MHGU 太刀 · 世界风格
+# MHGU 太刀 · 世界风格 / World-Style Long Sword
 
 ## 世界风格太刀仿崛起增强版 / Rise-Inspired Enhanced World Style
 
-当前版本包含《崛起》式大居合派生、原版 330 号快速收刀、看破接无双、狩技收招接特殊纳刀，以及只扣血的气刃突刺。
+**v1.4.31-Recomp** · [下载独立安装包 / Download standalone ZIP](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/download/v1.4.31-Recomp/MHGU-World-Long-Sword-Rise-Enhanced_v1.4.31-Recomp.zip) · [发布说明 / Release notes](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/tag/v1.4.31-Recomp) · [招式与按键 / Moves and controls](enhanced/README.md) · [源码构建 / Build](enhanced/BUILD.md)
 
-The current release adds Rise-inspired Iai follow-ups, sheathe motion 330, Foresight into Spirit Reckoning, Special Sheathe after Hunter Arts, and HP-only Spirit Thrust.
+### 中文
 
-下载独立安装包，把 `romfs` 解压到 `mods/MHGU_WORLD_STYLE/`，然后在装备箱选择「世界风格」。已在 Windows Recomp 0.18.1 和 Forge 2.0.0 离线副本测试。手机版、模拟器、主机和联机未测。
+- 新增独立的「世界风格」，包括看破斩、特殊纳刀、大小居合、气刃突刺、登龙兜割与 330 号快速收刀。
+- 按 L+左／右选红／蓝书，也可按 L+X+A 切换。红书默认配特殊纳刀、一文字斩和无双气刃斩。蓝书默认配神威居合、拔刀二连斩、气刃斩Ⅲ与大回旋。切书可接疾替回避，及时迎击可触发合气。
+- 红蓝书各装两项狩技，同时蓄能，发动只扣当前所用的槽。切书与合气自动后撤支持狩技预输入，B 回避优先。
 
-Download the standalone package, extract `romfs` to `mods/MHGU_WORLD_STYLE/`, then select World Style at the equipment box. Tested offline with Windows Recomp 0.18.1 and Forge 2.0.0. Mobile Recomp, emulators, console and multiplayer are untested.
+适用 MHGU 1.4.0。已用 Windows Recomp 0.18.1、Forge 2.0.0 离线验证。手机版、模拟器、主机和联机未测试。
 
-[下载 / Download](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/download/v1.2-Rise-Enhanced-Recomp/MHGU-World-Long-Sword-Rise-Enhanced_v1.2-Recomp.zip) · [发布说明 / Release notes](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/tag/v1.2-Rise-Enhanced-Recomp) · [完整说明 / Full instructions](enhanced/README.md) · [构建 / Build](enhanced/BUILD.md)
+退出游戏。更新时先备份并移出旧版，再把包内 `romfs` 解压到 `mods/MHGU_WORLD_STYLE/`。重启后在装备箱为太刀选择「世界风格」。在「世界风格」上按 X 设置招式与派生，按 A 选择红蓝书的狩技。也可从可选的原版 MOD 菜单修改招式设置。卸载前先换回原生风格，再退出游戏并移除 MOD。
+
+### English
+
+- Adds a standalone **World Style** with Foresight Slash, Special Sheathe, both Iai slashes, Spirit Thrust, Helm Breaker and motion 330 quick sheathe.
+- Hold L and press D-pad Left or Right to select Red or Blue, or press L+X+A to toggle. Red defaults to Special Sheathe, Dividing Slash and Spirit Reckoning. Blue defaults to Sacred Sheathe, Drawn Double Slash, Spirit Blade III and Roundslash. Swapping enables Swap Evade, and a well-timed swap triggers Redirection.
+- Each scroll has two Hunter Arts. Both scrolls charge together, and using an Art spends only its own slot. Hunter Arts can be buffered during a Swap or Redirection backstep. B evasion takes priority.
+
+For MHGU 1.4.0. Tested offline with Windows Recomp 0.18.1 and Forge 2.0.0. Mobile Recomp, emulators, console and multiplayer are untested.
+
+Close the game. When updating, back up and remove the old version, then extract the ZIP’s `romfs` into `mods/MHGU_WORLD_STYLE/`. Restart and select **World Style** for Long Sword at the equipment box. Press X on World Style to configure moves and follow-ups, or use the optional Native Mod Menu. Press A to select each scroll’s Hunter Arts. To uninstall, switch to a native style, close the game and remove the mod.
 
 ## 历史版本 / Archived release
 

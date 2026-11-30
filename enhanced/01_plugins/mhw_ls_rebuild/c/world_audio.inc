@@ -8,30 +8,36 @@ static unsigned world_audio_range_source=~0u;
 static void *world_audio_archive,*world_audio_request;
 static unsigned world_audio_failed,world_audio_ready;
 #if ML_WORLD_PRESENTATION && ML_WORLD_STYLE_ENHANCED
+static void *world_native_audio_request(void **archive,const char *path,const char *request_path)
+{
+    if(!*archive){
+        void *manager=*(void **)(main_base+0x2126a64);if(!manager)return 0;
+        uptr *vt=*(uptr **)manager;
+        *archive=((void *(*)(void *,void *,const char *,unsigned))vt[0x30/4])
+            (manager,(void *)(main_base+0x2124df0),path,1);
+        if(!*archive)return 0;
+    }
+    void *loaded=*archive;
+    if((byte(loaded,0x50)&0x51)!=1)return 0;
+    unsigned count=word(loaded,0x68);
+    void **resources=*(void ***)((uptr)loaded+0x64);
+    if(!resources)return 0;
+    for(unsigned i=0;i<count;++i){
+        void *r=resources[i];
+        if(r&&word(r,0)==main_base+0x1794210&&(byte(r,0x50)&0x51)==1&&
+           world_resource_path((const char *)r+8,request_path))
+            return r;
+    }
+    return 0;
+}
+
 static void *world_iai_hit_archive,*world_iai_hit_request;
 static void world_iai_hit_audio_ready(void)
 {
     if(world_iai_hit_request)return;
     /* Stock Long Sword mat.arc, request 163 -> swo_hit_iron. */
-    if(!world_iai_hit_archive){
-        void *manager=*(void **)(main_base+0x2126a64);if(!manager)return;
-        uptr *vt=*(uptr **)manager;
-        world_iai_hit_archive=((void *(*)(void *,void *,const char *,unsigned))vt[0x30/4])
-            (manager,(void *)(main_base+0x2124df0),"arc/weapon/w07/snd/mat",1);
-        if(!world_iai_hit_archive)return;
-    }
-    if((byte(world_iai_hit_archive,0x50)&0x51)!=1)return;
-    unsigned count=word(world_iai_hit_archive,0x68);
-    void **resources=*(void ***)((uptr)world_iai_hit_archive+0x64);
-    if(!resources)return;
-    for(unsigned i=0;i<count;++i){
-        void *r=resources[i];
-        if(r&&word(r,0)==main_base+0x1794210&&(byte(r,0x50)&0x51)==1&&
-           world_resource_path((const char *)r+8,"sound/se/pl/wp/swo/com/snd_wp_swo_com")){
-            world_iai_hit_request=r;
-            return;
-        }
-    }
+    world_iai_hit_request=world_native_audio_request(&world_iai_hit_archive,"arc/weapon/w07/snd/mat",
+        "sound/se/pl/wp/swo/com/snd_wp_swo_com");
 }
 static void world_iai_hit_audio(void *a,const float *point)
 {
@@ -39,6 +45,97 @@ static void world_iai_hit_audio(void *a,const float *point)
     ((void (*)(void *,u32,void *,u32,void *,const float *,void *))(main_base+0x4ee980))
         (sm,byte(a,0x111a)?13:12,world_iai_hit_request,163,a,point,a);
     log_event("world_iai_hit_feedback",(u32)(uptr)a,163,u16(a,0x3072),(u32)real(a,FRAME));
+}
+
+typedef struct {float frame;unsigned short first,count;u32 event;} RiseSoundCue;
+#include "rise_longsword_audio.h"
+#include "rise_scroll_audio.h"
+static void *world_rise_audio_archive,*world_rise_audio_request;
+static struct {void *owner;u32 epoch,motion,bind,cursor,rng;} world_rise_audio;
+
+/* Sunbreak raises the three one-shots when it spends each spirit level.
+ * Tying them to the payment also covers levelling during a step or a hold. */
+static void *world_sacred_sound_archive,*world_sacred_sound_request;
+static void world_sacred_charge_audio(void *a,unsigned level)
+{
+    if(level<1||level>3||!world_sacred_sound_request)return;
+    void *sm=*(void **)(main_base+0x1896f5c);
+    if(!sm)return;
+    float point[4]={real(a,0x40),real(a,0x44)+80,real(a,0x48),0};
+    ((void (*)(void *,u32,void *,u32,void *,const float *,void *))(main_base+0x4ee980))
+        (sm,byte(a,0x111a)?13:12,world_sacred_sound_request,level-1,a,point,a);
+    log_event("world_sacred_charge_audio",(u32)(uptr)a,level,level-1,(u32)world.sacred_frame);
+}
+static void world_rise_audio_tick(void *a)
+{
+    if(!world_sacred_sound_request)
+        world_sacred_sound_request=world_native_audio_request(&world_sacred_sound_archive,
+            "arc/forge/rise_sacred_charge","sound/se/forge/rise_charge/snd_charge");
+    if(!world_rise_audio_request){
+        world_rise_audio_request=world_native_audio_request(&world_rise_audio_archive,
+            "arc/forge/rise_longsword","sound/se/forge/rise_ls/snd_rise_ls");
+        if(!world_rise_audio_request)return;
+    }
+    enum { STEP_CUE=WORLD_DRAW_DOUBLE_SLOT-WORLD_SACRED_FIRST_SLOT+1,
+           SHEATHE_CUE=STEP_CUE+WORLD_SACRED_STEP_LAST_SLOT-WORLD_SACRED_STEP_FIRST_SLOT+1 };
+    unsigned motion=u16(a,MOTION),slot=motion-0x500-WORLD_SACRED_FIRST_SLOT;
+    unsigned action=u16(a,ACTION);
+    const RiseSoundCue *cues=rise_sound_cues;
+    const unsigned short *offsets=rise_sound_offsets;
+    if(world_iai_put_away.actor==a&&motion==WORLD_RISE_SHEATHE_MOTION&&world_iai_put_away_active(a)){
+        slot=SHEATHE_CUE;
+    }else if(motion>=0x500+WORLD_SACRED_STEP_FIRST_SLOT&&motion<=0x500+WORLD_SACRED_STEP_LAST_SLOT&&
+             u16(a,STATE)==16&&action==w_action(W_SACRED)){
+        slot=STEP_CUE+motion-0x500-WORLD_SACRED_STEP_FIRST_SLOT;
+    }else if(world.move==W_SACRED&&world.source>=W_SACRED_UPPER_FROM_RELEASE&&
+             world.source<=W_SACRED_SPIRIT_TWO_FROM_AUTO&&motion==0x500+world.slot&&
+             u16(a,STATE)==16&&action==w_action(W_SACRED)){
+        slot=SHEATHE_CUE+1+world.source-W_SACRED_UPPER_FROM_RELEASE;
+    }else if(world.move==W_SCROLL_SWAP&&world.source>=W_SWAP_DRAWN&&world.source<=W_SWAP_SPRINT&&
+             motion==0x500+world.slot&&u16(a,STATE)==16&&action==w_action(W_SCROLL_SWAP)){
+        slot=world.source-W_SWAP_DRAWN;
+        cues=rise_scroll_sound_cues;
+        offsets=rise_scroll_sound_offsets;
+    }else if(world.move==W_SCROLL_SWAP&&w_swap_is_evade(world.source)&&
+             motion==0x500+world.slot&&u16(a,STATE)==16&&action==w_action(W_SCROLL_SWAP)){
+        slot=world.source-W_SWAP_EVADE_FORWARD;
+        cues=rise_scroll_evade_sound_cues;
+        offsets=rise_scroll_evade_sound_offsets;
+    }else if(world.move==W_SCROLL_SWAP&&world.source>=W_SWAP_UPPER_START&&
+             world.source<=W_SWAP_SPIRIT_START&&motion==0x500+world.slot&&
+             u16(a,STATE)==16&&action==w_action(W_SCROLL_SWAP)){
+        slot=world.source-W_SWAP_UPPER_START;
+        cues=rise_scroll_follow_sound_cues;
+        offsets=rise_scroll_follow_sound_offsets;
+    }else if(u16(a,STATE)!=16||slot>=STEP_CUE||
+       action!=(slot<WORLD_SACRED_SLOT_COUNT?w_action(W_SACRED):
+                motion==0x500+WORLD_DRAW_DOUBLE_SLOT?w_action(W_DRAW_DOUBLE):WORLD_DIVIDING_ACTION)){
+        world_rise_audio.owner=0;
+        return;
+    }
+    void *sm=*(void **)(main_base+0x1896f5c);if(!sm)return;
+    unsigned epoch=byte(a,AREA);
+    if(world_rise_audio.owner!=a||world_rise_audio.epoch!=epoch||
+       world_rise_audio.motion!=motion||world_rise_audio.bind!=bind_generation){
+        world_rise_audio.owner=a;world_rise_audio.epoch=epoch;world_rise_audio.motion=motion;
+        world_rise_audio.bind=bind_generation;world_rise_audio.cursor=offsets[slot];
+    }
+    float frame=real(a,FRAME);
+    unsigned end=offsets[slot+1];
+    while(world_rise_audio.cursor<end){
+        const RiseSoundCue *cue=cues+world_rise_audio.cursor;
+        if(!(frame>=cue->frame))break;
+        ++world_rise_audio.cursor;
+        unsigned r=world_rise_audio.rng;
+        if(!r)r=sample_sequence^0x9e3779b9u;
+        r^=r<<13;r^=r>>17;r^=r<<5;
+        world_rise_audio.rng=r;
+        unsigned request=cue->first+r%cue->count;
+        float point[4]={real(a,0x40),real(a,0x44)+80,real(a,0x48),0};
+        ((void (*)(void *,u32,void *,u32,void *,const float *,void *))(main_base+0x4ee980))
+            (sm,byte(a,0x111a)?13:12,world_rise_audio_request,request,a,point,a);
+        log_event("world_rise_audio",(u32)(uptr)a,cue->event,request,(motion<<16)|(unsigned)frame);
+    }
 }
 #endif
 #if ML_WORLD_AUDIO_PROBE
@@ -125,11 +222,11 @@ static void world_audio_schedule(void *a,unsigned request,float delay,const floa
     log_event("world_audio_queue_full",(u32)(uptr)a,request,0,0);
 }
 #if WORLD_AUDIO_WEAPON
-static void world_audio_weapon(void *a,const WAudioCue *cue)
+static void world_audio_weapon(void *a,unsigned source_request)
 {
-    log_event("world_weapon_audio_cue",(u32)(uptr)a,cue->request,(u32)(real(a,FRAME)*1000),world.source);
+    log_event("world_weapon_audio_cue",(u32)(uptr)a,source_request,(u32)(real(a,FRAME)*1000),world.source);
     for(unsigned i=0;i<WORLD_AUDIO_WEAPON_GROUP_COUNT;++i){
-        const WAudioWeaponGroup *g=world_audio_weapon_groups+i;if(g->source_request!=cue->request)continue;
+        const WAudioWeaponGroup *g=world_audio_weapon_groups+i;if(g->source_request!=source_request)continue;
         if(!world_audio_rng)world_audio_rng=(u32)(uptr)a^sample_sequence^0x9e3779b9u;
         unsigned r=world_audio_rng;r^=r<<13;r^=r>>17;r^=r<<5;world_audio_rng=r;
         unsigned last=world_audio_last_choice[i],count=g->count;
@@ -140,7 +237,7 @@ static void world_audio_weapon(void *a,const WAudioCue *cue)
         float point[3]={real(a,0x40),real(a,0x44),real(a,0x48)};
         world_audio_weapon_point(a,request,point);
         world_audio_schedule(a,request,g->delay,point);
-        log_event("world_weapon_audio_choice",(u32)(uptr)a,cue->request,request,i);
+        log_event("world_weapon_audio_choice",(u32)(uptr)a,source_request,request,i);
     }
 }
 #endif
@@ -249,7 +346,7 @@ static void world_audio_tick(void *a)
         if(frame<world_entry_start)continue;
         if((cue->work==2007&&!world.foresight_gauge)||((cue->request==25525||cue->work==2005)&&!world.rank))continue;
 #if WORLD_AUDIO_WEAPON
-        if(!cue->work){world_audio_weapon(a,cue);continue;}
+        if(!cue->work){world_audio_weapon(a,cue->request);continue;}
 #endif
         float origin[3];for(unsigned k=0;k<3;++k)origin[k]=real(a,0x40+4*k);
         /* Source work3014 uses helper47 composed with its parent function12.

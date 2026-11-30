@@ -11,9 +11,9 @@ static float world_iai_second_start;
 static void world_fx_begin(void *a){
     (void)a;world_sfx_seen=0;world_sfx_hit=-1;
 }
-static void world_sfx_oriented(void *a,const float *point,unsigned uid,const float *blade)
+static uptr world_sfx_oriented(void *a,const float *point,unsigned uid,const float *blade)
 {
-    if(!world_sfx_ready||*(void **)(main_base+0x18509e8)!=world_sfx_manager)return;
+    if(!world_sfx_ready||*(void **)(main_base+0x18509e8)!=world_sfx_manager)return 0;
     unsigned char request[0x110] __attribute__((aligned(16)));
     ((void (*)(void *))(main_base+0x40b10))(request);put(request,8,2);
     put(request,20,word(request,20)|1);
@@ -42,6 +42,7 @@ static void world_sfx_oriented(void *a,const float *point,unsigned uid,const flo
     log_event("world_simple_fx_emit",(u32)(uptr)a,uid,world.source,effect!=0);
     if(uid==0x3f64||uid==0x3f6b||uid==0x3f70||uid==0x3f71)
         log_event(uid==0x3f64?"world_iai_line":"world_iai_counter_line",(u32)(uptr)a,(u32)effect,u16(a,HEADING),(u32)(real(a,FRAME)*1000));
+    return effect;
 }
 static void world_sfx_emit(void *a,const float *p,unsigned uid){world_sfx_oriented(a,p,uid,0);}
 /* Update the private blade stroke after GU evaluates its native particle. */
@@ -110,6 +111,9 @@ static int world_poly_update(void *g)
     return live;
 }
 #include "world_helm_iai_fx.inc"
+#if ML_WORLD_STYLE_ENHANCED
+#include "world_rise_fx.inc"
+#endif
 static void world_fx_tick(void *a)
 {
     if(world_sfx_failed)return;
@@ -125,7 +129,7 @@ static void world_fx_tick(void *a)
         if(flags&0x50){world_sfx_failed=1;log_event("world_simple_fx_failed",(u32)(uptr)a,flags,0,0);return;}
         if(!(flags&1))return;
         unsigned n=word(world_sfx_archive,0x68);void **objects=*(void ***)((uptr)world_sfx_archive+0x64);
-        if(n!=WORLD_SIMPLE_FX_COUNT||!objects)return;
+        if(n!=(ML_WORLD_STYLE_ENHANCED?WORLD_RISE_FX_COUNT:WORLD_SIMPLE_FX_COUNT)||!objects)return;
         void *pel=0;
         for(unsigned i=0;i<n;++i){
             if(!objects[i])return;unsigned child=byte(objects[i],0x50);
@@ -152,6 +156,9 @@ static void world_fx_tick(void *a)
         world_sfx_manager=manager;world_particle_bind(objects,n);world_sfx_ready=1;
         log_event("world_simple_fx_ready",(u32)(uptr)a,word(world_sfx_handle,4),n,0);
     }
+#if ML_WORLD_STYLE_ENHANCED
+    world_rise_fx_tick(a);
+#endif
     world_helm_stroke_tick(a);
     if((world.move==W_GROUND && world.source!=363)||!world_bound||world.actor!=(u32)(uptr)a||world.epoch!=byte(a,AREA)||!world.move||
        (int16_t)u16(a,HP)<=0||u16(a,STATE)!=16||u16(a,MOTION)!=0x500+world.slot)return;

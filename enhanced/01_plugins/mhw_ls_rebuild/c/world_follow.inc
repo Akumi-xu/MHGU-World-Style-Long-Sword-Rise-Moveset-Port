@@ -244,6 +244,11 @@ static void world_follow_capture(void *a)
 {
     unsigned helm=world.move==W_DOWN||world.move==W_LAND;
     if((helm&&world_helm_count>=7)||(!helm&&world.move!=W_BIG)||!world_contact(a))return;
+#if ML_WORLD_STYLE_ENHANCED
+    /* Sunbreak's successful Iai checks the outgoing hit work for AddLv.
+     * This callback owns the current blade contact, even before w_step. */
+    if(!helm&&(world.counter_success||world_counter_seen))world.iai_counter_hit=1;
+#endif
     /* A no-color Iai still records the hit target for its camera, although
      * it has no delayed damage shell. */
     unsigned tier=helm?world_helm_tier:world.rank;if((helm&&!tier)||tier>3)return;

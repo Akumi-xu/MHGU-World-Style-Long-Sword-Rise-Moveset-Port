@@ -63,5 +63,9 @@ fn main(){
     println!("cargo:rustc-link-arg=-Wl,--build-id=sha1");
     println!("cargo:rerun-if-changed=c");
     if attachments || combat {println!("cargo:rerun-if-changed={dir}/../../.cache/mhw_ls_animation_port/attachment_data.h");}
-    if enhanced {println!("cargo:rerun-if-changed={dir}/../../.cache/mhw_ls_animation_port/rise_sheathe330.h");}
+    if enhanced {
+        for header in ["rise_sheathe330.h", "rise_sacred_attachment.h", "rise_swap_attachment.h"] {
+            println!("cargo:rerun-if-changed={dir}/../../.cache/mhw_ls_animation_port/{header}");
+        }
+    }
 }

@@ -7,6 +7,11 @@ static unsigned world_property(WGroundQuery *q,unsigned property)
     if(q->known&bit)return (q->values&bit)!=0;
     q->known|=bit;unsigned value=0;WState *s=q->s;const WObservation *o=q->o;
     static const unsigned commands[]={39,53,60,25,46,51,52,32};
+#if ML_WORLD_STYLE_ENHANCED
+    if(property==0&&s->move==W_FORESIGHT&&world_setting_changed(o->setting_changes,WORLD_SETTING_FORESIGHT_SWAP))
+        value=s->foresight_round_buffered&&(w_command_stage(s->controls.permission,39)&2);
+    else
+#endif
     if(property<8)value=w_controls_query(&s->controls,commands[property],1,0);
     else switch(property){
     case 8:value=o->base.motion_finished;break;
@@ -130,15 +135,80 @@ static WDecision world_route(WState *s,const WObservation *o,unsigned edge)
     return d;
 }
 
-static WDecision world_recovery_roll(WState *s,const MLObservation *b)
+#if ML_WORLD_STYLE_ENHANCED
+static WDecision world_draw_double_follow(WState *s,const WObservation *o,unsigned pressed)
 {
-    WDecision d=w_leave(s);d.kind=W_ROLL;
-    if(world_attack_back(b)){
-        d.slot=WORLD_BACK_ROLL_SLOT;
-        d.heading=b->heading;
-    }else d.heading=b->magnitude>=50?b->input_heading:b->heading;
-    return d;
+    const MLObservation *b=&o->base;
+    float frame=b->animation_frame;
+    /* MOT125 opens Spirit II and Sacred Sheathe at F60, with an
+     * eight-frame input buffer. Keep GU's existing recovery choices. */
+    if(o->grounded&&frame>=52&&frame<104&&(pressed&b->held)){
+        s->queued=b->held;
+        s->queue_until=frame+WORLD_CHORD_GRACE;
+    }
+    unsigned keys=s->queued;
+    if(keys&&o->grounded&&frame>=60&&frame>=s->queue_until){
+        s->queued=0;
+        unsigned chord_move=chord(keys);
+        if(chord_move)return enter(s,o,chord_move,keys);
+        if(keys==ML_B)return world_recovery_roll(s,b);
+        unsigned action=keys==ML_R&&b->gauge>=15?23:keys==ML_A?4:keys==(ML_X|ML_A)?8:0;
+        if(action){
+            WDecision d=w_leave(s);
+            d.kind=W_NATIVE;d.native_action=action;d.heading=b->heading;
+            return d;
+        }
+    }
+    if(b->motion_finished||frame>=w_clip(W_SOURCE_DRAW_DOUBLE)->length-1){
+        WDecision d=w_leave(s);d.kind=W_IDLE;return d;
+    }
+    return (WDecision){0};
 }
+
+static WDecision world_spirit_branch(WState *s,const WObservation *o,unsigned pressed,
+                                    unsigned dividing)
+{
+    const MLObservation *b=&o->base;
+    const float frame=b->animation_frame;
+    const unsigned offset=dividing?w_dividing_recovery_offset(b->motion):0;
+    const unsigned open=dividing?40+offset:44,end=dividing?70+offset:100;
+    const unsigned stage=world_follow_stage(frame,open,10,end);
+    if(s->spirit_branch_generation!=b->bind_generation){
+        s->spirit_branch_generation=b->bind_generation;
+        s->spirit_branch_button=0;
+    }
+    /* Give the same R edge a chance to form an existing chord. A short
+     * solo tap stays buffered after release until the native window opens. */
+    if(s->spirit_branch_button==ML_R&&(b->held&~ML_R))
+        s->spirit_branch_button=0;
+    if(stage&&(pressed&b->held)){
+        if(b->held==ML_R||(!dividing&&b->held==ML_Y)){
+            s->spirit_branch_button=b->held;
+            s->spirit_branch_frame=frame;
+            s->spirit_branch_step=b->magnitude>=50;
+            s->spirit_branch_heading=b->input_heading;
+        }
+    }
+    unsigned key=s->spirit_branch_button;
+    if(!stage&&!(key==ML_R&&frame<=end+WORLD_CHORD_GRACE)){
+        s->spirit_branch_button=0;
+        return (WDecision){0};
+    }
+    if(!key||frame<open||(key==ML_R&&frame<s->spirit_branch_frame+WORLD_CHORD_GRACE))
+        return (WDecision){0};
+    s->spirit_branch_button=0;
+    unsigned r_uses_book=!world_setting_changed(o->setting_changes,WORLD_SETTING_SPIRIT_SWAP);
+    unsigned uses_book=(key==ML_R)==r_uses_book;
+    unsigned select_dividing=!dividing&&
+        (uses_book==world_book_divides(o->setting_changes,o->blue_scroll));
+    if((dividing&&b->gauge<25)||(!dividing&&!select_dividing&&b->gauge<20))
+        return (WDecision){0};
+    unsigned step=select_dividing&&(b->magnitude>=50||s->spirit_branch_step);
+    unsigned heading=step?(b->magnitude>=50?b->input_heading:s->spirit_branch_heading):b->heading;
+    unsigned action=dividing?WORLD_RECKONING_ACTION:select_dividing?WORLD_DIVIDING_REQUEST:26;
+    return (WDecision){.kind=W_NATIVE,.native_action=action,.heading=heading,.dividing_step=step};
+}
+#endif
 
 static WDecision world_reckoning_follow(WState *s,const WObservation *o,unsigned pressed)
 {
@@ -232,6 +302,28 @@ static WDecision world_command_step(WState *s,const WObservation *o,unsigned sou
                                     const WEvent *event,unsigned pressed)
 {
     const MLObservation *b=&o->base;
+#if ML_WORLD_STYLE_ENHANCED
+    unsigned spirit_two=!s->move&&o->grounded&&w_spirit_two(o->state,b->native_action,b->motion);
+    unsigned dividing=!s->move&&o->grounded&&o->state==16&&
+        b->native_action==WORLD_DIVIDING_ACTION&&w_dividing_motion(b->motion);
+    if(!(b->held&ML_Y))s->spirit_y_held=0;
+    else if(spirit_two)s->spirit_y_held=1;
+    if(s->move==W_DRAW_DOUBLE)return world_draw_double_follow(s,o,pressed);
+    if(dividing){
+        float frame=b->animation_frame;
+        unsigned offset=w_dividing_recovery_offset(b->motion);
+        unsigned stage=world_follow_stage(frame,44+offset,10,90+offset);
+        if(!stage)s->dividing_sheathe_buffered=0;
+        else if(b->held==(ML_R|ML_B)&&(pressed&(ML_R|ML_B)))s->dividing_sheathe_buffered=1;
+        if(stage==3&&s->dividing_sheathe_buffered){
+            s->dividing_sheathe_buffered=0;
+            return enter(s,o,W_SHEATHE,ML_R|ML_B);
+        }
+        return world_spirit_branch(s,o,pressed,1);
+    }
+    s->dividing_sheathe_buffered=0;
+    if(!spirit_two)s->spirit_branch_button=0;
+#endif
     unsigned idle=!s->move&&(o->state==1||o->state==2)&&b->native_action<=5&&o->grounded;
     unsigned air_spirit=!s->move&&o->state==16&&
         ((((b->native_action>=42&&b->native_action<=47)||(b->native_action>=76&&b->native_action<=81))&&
@@ -353,17 +445,29 @@ static WDecision world_command_step(WState *s,const WObservation *o,unsigned sou
     unsigned node=s->move==W_GROUND?s->ground_node:world_source_node(source);
     if(node==0xffff||!o->grounded)return (WDecision){0};
     if(s->move==W_FORESIGHT){
-        if(ML_WORLD_STYLE_ENHANCED){
-            /* Y uses the Rise finisher window. R and X+A keep their original routes. */
+#if ML_WORLD_STYLE_ENHANCED
+        {
+            unsigned swap=world_setting_changed(o->setting_changes,WORLD_SETTING_FORESIGHT_SWAP);
+            unsigned reckoning_key=swap?ML_R:ML_Y;
             unsigned stage=world_follow_stage(frame,88,10,150);
-            if(!stage)s->reckoning_buffered=0;
-            else if(b->held==ML_Y&&(pressed&ML_Y))s->reckoning_buffered=1;
-            if(stage==3&&s->reckoning_buffered&&s->counter_success&&s->hit_success&&b->gauge>=25){
+            if(!stage||(swap&&(b->held&~ML_R)))s->reckoning_buffered=0;
+            else if(b->held==reckoning_key&&(pressed&reckoning_key)){
+                s->reckoning_buffered=1;
+                s->foresight_reckoning_frame=frame;
+            }
+            if(swap){
+                unsigned round_stage=w_command_stage(permission,39);
+                if(!round_stage)s->foresight_round_buffered=0;
+                else if(b->held==ML_Y&&(pressed&ML_Y))s->foresight_round_buffered=1;
+            }
+            if(stage==3&&s->reckoning_buffered&&s->counter_success&&s->hit_success&&b->gauge>=25&&
+               (!swap||frame>=s->foresight_reckoning_frame+WORLD_CHORD_GRACE)){
                 WDecision d=w_leave(s);
                 d.kind=W_NATIVE;d.native_action=WORLD_RECKONING_ACTION;d.heading=b->heading;
                 return d;
             }
         }
+#endif
         if(sheath_edge&&frame>=13&&frame<90){
             s->queued=W_SHEATHE;s->queue_until=frame<47?47:160;
         }
@@ -377,6 +481,12 @@ static WDecision world_command_step(WState *s,const WObservation *o,unsigned sou
      * Its own TIML command permission still owns both buffering and entry. */
     if(node!=0&&node!=64&&node!=65&&world_property(&query,11))
         return ground_enter(s,o,61,ML_R|ML_B);
+#if ML_WORLD_STYLE_ENHANCED
+    if(spirit_two){
+        WDecision d=world_spirit_branch(s,o,pressed,0);
+        if(d.kind!=W_KEEP)return d;
+    }
+#endif
     int next=world_query_node(&query,node);
     if(next>=0){
         WDecision d=world_route(s,o,(unsigned)next);

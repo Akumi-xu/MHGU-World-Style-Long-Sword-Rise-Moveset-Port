@@ -1,49 +1,45 @@
-# 世界风格太刀仿崛起增强版
+# 招式与按键 / Moves and Controls
 
-**Rise-Inspired Enhanced World-Style Long Sword for MHGU**
+**世界风格太刀仿崛起增强版 v1.4.31-Recomp**
+## 操作
+R+A 看破斩。反击成功且回身命中后，默认 R 接大回旋，Y 接无双气刃斩。
+R+X 气刃突刺。白刃以上命中可接登龙兜割。突刺本身只扣血，不累计怯硬或断尾值。
+红书默认 R+B 特殊纳刀，接 X 小居合或 R 大居合。大居合反击且命中时可升刃。气刃斩Ⅱ后 R 接一文字斩，再按 R 接无双。推摇杆时一文字斩带位移。
+蓝书默认 R+B 神威居合，按住 R 蓄力，松 R 出刀。蓄力中可按 B 配合摇杆垫步。移动中 X 出拔刀二连斩。气刃斩Ⅱ后 R 接气刃斩Ⅲ，再按 R 接大回旋。
+两书均可在气刃斩Ⅱ后按 Y 改走另一条连段。大居合或无双后按 Y 使用 330 号快速收刀。
 
-[中文](#中文) · [English](#english)
+## 切书与狩技
 
-## 中文
+- L+左／右选红／蓝书，L+X+A 切到另一页。切书后 B 接疾替回避。切书时及时迎击可触发合气，免伤、自动后撤并恢复狩技槽。
+- 红蓝书各装两项狩技并同时蓄能。切书或合气后撤期间可提前点按狩技键，收招窗口开启即发动新书页已蓄满的对应狩技。B 回避优先。地面狩技生效后，可用 R+B 接当前书页的纳刀招式。
 
-在《怪物猎人 GU》的独立世界风格上加入《崛起》式派生，保留登龙兜割和世界风格的音效、刀线。
+## 安装与设置
 
-- 大居合反击成功可接看破斩、特殊纳刀或气刃连段。反击失败保留刃色。大居合后的 Y 收刀使用《崛起》330 号动作，播放速度提高 40%。
-- 看破成功并且回身刀命中后，R 接大回旋，Y 接无双气刃斩。无双收招可接大回旋、特殊纳刀或同一套 Y 收刀。地面狩技生效后可以预输入 R+B 接特殊纳刀，樱花气刃斩末段可提前截断收刀。
-- 气刃突刺为原来的 26 动作值，播放速度提高 40%。命中只扣血，不累计怯硬或断尾值。白刃以上仍可起跳，兜割七段照常结算。
+- 退出游戏后，将包内 romfs 解压到 mods/MHGU_WORLD_STYLE/。更新时先备份并移出旧版，只启用一份太刀动作 MOD。重启后在装备箱为太刀选择「世界风格」。
+- 在「世界风格」上按 X 设置红蓝书招式和按键派生，也可从原版 MOD 菜单设置。按 A 进入红蓝书狩技选择。卸载前在装备箱换回原生风格，退出后移除 MOD。
+- 适用 MHGU 1.4.0。已用 Windows Recomp 0.18.1 与 Forge 2.0.0 离线测试。手机版、模拟器、主机及联机未测。
 
-### 下载与安装
+## English · v1.4.31-Recomp
 
-适用 MHGU 1.4.0。已用 Windows Recomp 0.18.1 和 Forge 2.0.0 离线副本测试。手机版、模拟器、主机和联机未验证。
+## Controls
 
-1. 下载[独立安装包](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/download/v1.2-Rise-Enhanced-Recomp/MHGU-World-Long-Sword-Rise-Enhanced_v1.2-Recomp.zip)。
-2. 退出游戏，备份此前的太刀动作 MOD，将包内的 `romfs` 解压至 `mods/MHGU_WORLD_STYLE/`。标准版和增强版共用安装目录，启用其中一份。
-3. 重启后在装备箱选太刀的「世界风格」。卸载前先换回原生风格，再退出游戏并停用 MOD 或恢复备份。
+- R+A uses Foresight Slash. After a successful dodge and return hit, R defaults to Roundslash and Y to Spirit Reckoning.
+- R+X uses Spirit Thrust. A hit at white Spirit level or above can lead into Helm Breaker. Thrust itself deals HP damage without building flinch or tail-sever damage.
+- Red Scroll defaults to R+B for Special Sheathe, then X for Iai Slash or R for Iai Spirit Slash. A successful Iai Spirit Slash counter that also hits can raise the Spirit level. R after Spirit Blade II leads to Dividing Slash, then R to Reckoning. Aim with the stick to move during Dividing Slash.
+- Blue Scroll defaults to R+B for Sacred Sheathe. Hold R to charge and release R to attack. During charge, use B and the stick to step. Use X while moving with the weapon sheathed for Drawn Double Slash. R after Spirit Blade II leads to Spirit Blade III, then R to Roundslash.
+- Y after Spirit Blade II takes the other scroll’s combo. Y after Iai Spirit Slash or Reckoning plays the motion 330 quick sheathe.
 
-实测气刃突刺打中雌火龙尾巴扣 24 HP，怯硬和断尾耐久均保持 1。白、黄、红刃均验证登龙衔接、七段扣血和降刃。红刃及雌火龙样本与显伤插件同开。
+## Scrolls and Hunter Arts
 
-[发布页](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/tag/v1.2-Rise-Enhanced-Recomp) · [构建说明](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/blob/v1.2-Rise-Enhanced-Recomp/enhanced/BUILD.md)
+- Hold L and press D-pad Left or Right for Red or Blue, or press L+X+A to toggle. Press B after swapping for Swap Evade. A well-timed swap triggers Redirection, negates the hit, steps back and restores Hunter Art charge.
+- Each scroll equips two Hunter Arts. Both scrolls charge together. Tap an Art input early during a Swap or Redirection backstep to activate the corresponding charged Art on the new scroll as soon as recovery allows. B takes priority. After a grounded Hunter Art takes effect, R+B can lead to the current scroll’s sheathe move.
 
-## English
+## Installation and settings
 
-Adds Rise-inspired follow-ups to the standalone World Style in Monster Hunter Generations Ultimate, with Helm Breaker and World-style sound and slash effects.
+- With the game closed, extract romfs to mods/MHGU_WORLD_STYLE/. Back up and remove the previous version when updating. Enable only one Long Sword moveset mod. Restart and choose World Style for Long Sword at the equipment box.
+- Press X on World Style to configure moves and follow-ups, or use the optional Native Mod Menu. Press A to choose the Hunter Arts for each scroll. To uninstall, return to a native style at the equipment box, close the game and remove the mod.
+- For MHGU 1.4.0. Tested offline with Windows Recomp 0.18.1 and Forge 2.0.0. Mobile Recomp, emulators, console and multiplayer are untested.
 
-- A successful Iai Spirit Slash counter can lead into Foresight Slash, Special Sheathe, or the Spirit combo. A missed counter retains the Spirit level. Y after Iai Spirit Slash uses Rise motion 330 at 1.4× speed.
-- After a successful Foresight Slash and a landed return slash, R leads to Spirit Roundslash and Y to Spirit Reckoning. Spirit Reckoning can lead into Roundslash, Special Sheathe, or the same Y sheathe. Buffer R+B after a grounded Hunter Art takes effect to enter Special Sheathe, including an early cancel of Sakura Slash's final sheathe.
-- Spirit Thrust uses its original motion value of 26 and plays at 1.4× speed. It deals HP damage without building flinch or tail-sever damage. The vault still works from white Spirit level, and Helm Breaker's seven hits retain normal damage handling.
-
-### Download and install
-
-Requires MHGU 1.4.0. Tested offline on a separate save with Windows Recomp 0.18.1 and Forge 2.0.0. Mobile Recomp, emulators, console and multiplayer are untested.
-
-1. Download the [standalone package](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/download/v1.2-Rise-Enhanced-Recomp/MHGU-World-Long-Sword-Rise-Enhanced_v1.2-Recomp.zip).
-2. Close the game and back up the previous moveset mod. Extract the package's `romfs` folder into `mods/MHGU_WORLD_STYLE/`. Both editions use the same mod directory. Enable one edition.
-3. Restart and select **World Style** for Long Sword at the equipment box. Before uninstalling, switch to a native style, exit the game, and disable the mod or restore your backup.
-
-In the Rathian test, Spirit Thrust dealt 24 HP to the tail, while both the flinch and sever counters remained at 1. White, yellow, and red Spirit levels each passed the vault, seven-hit damage, and Spirit-level decrease checks. The red-level and Rathian tests also ran alongside the damage display plugin.
-
-[Release page](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/releases/tag/v1.2-Rise-Enhanced-Recomp) · [Build instructions](https://github.com/Akumi-xu/MHW-Long-Sword-Moveset-for-MHGU/blob/v1.2-Rise-Enhanced-Recomp/enhanced/BUILD.md)
-
-## 制作与致谢 / Credits
-
-Akumi-xu · MHGU Recomp · Forge · Capcom（游戏原作 / original games）· Codex（实现与验证辅助 / implementation and testing assistance）.
+制作 / Creator · Akumi-xu
+开发辅助 / Development assistance · OpenAI Codex
+原生游戏素材权利归 CAPCOM / Original game assets belong to CAPCOM.

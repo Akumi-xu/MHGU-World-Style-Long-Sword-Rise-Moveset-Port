@@ -1,14 +1,20 @@
 //! Clean host shim: no legacy controller, private motion data or hit rewrites.
 #![no_std]
+#[cfg(ml_world_style_enhanced)]
+mod scroll_hud;
+#[cfg(ml_world_style_enhanced)]
+extern crate alloc;
+#[cfg(ml_world_style_enhanced)]
+mod settings;
 use core::sync::atomic::{AtomicU32,Ordering};
 use forge::log::prelude::*;
 static BASE:AtomicU32=AtomicU32::new(0);
-unsafe extern "C" {fn ml_install(base:u32)->u32;fn ml_pad_refresh();}
+unsafe extern "C" {fn ml_install(base:u32)->u32;fn ml_pad_refresh(object:u32);}
 
 #[forge::hook(offset=0x003D_E064)]
 fn sample_pad(object:u32)->u32{
     let value=original!(object);
-    if BASE.load(Ordering::Relaxed)!=0 {unsafe{ml_pad_refresh();}}
+    if BASE.load(Ordering::Relaxed)!=0 {unsafe{ml_pad_refresh(object);}}
     value
 }
 #[forge::entry]
@@ -22,31 +28,33 @@ fn main(){
     info!("[ml-rebuild] audio-probe-only=1 independent_entry_deploy=0");
     #[cfg(ml_world_fx_probe)]
     info!("[ml-rebuild] fx-probe-only=1 independent_entry_deploy=0");
-    #[cfg(ml_world_presentation)]
+    #[cfg(all(ml_world_presentation,not(ml_world_style_enhanced)))]
     info!("[ml-rebuild] World Style v1.2-Recomp");
     #[cfg(ml_world_style_enhanced)]
-    info!("[ml-rebuild] Enhanced World style enabled");
+    info!("[ml-rebuild] Enhanced World Style v1.4.31-Recomp");
     #[cfg(all(ml_animation_preview,not(ml_attachment_preview)))]
     info!("[ml-rebuild] build=body-preview-1 scope=animation_probe combat_ready=0");
     #[cfg(ml_attachment_preview)]
     info!("[ml-rebuild] build=attachment-preview-1 scope=attachment_probe combat_ready=0");
     let installed=unsafe{ml_install(base)};
     if installed==0 {error!("[ml-rebuild] native guards rejected; controller remains inactive");return;}
+    #[cfg(ml_world_style_enhanced)]
+    settings::initialize();
     BASE.store(base,Ordering::Relaxed);
     forge::install_hook!(base,sample_pad);
     info!("[ml-rebuild] installed independent World style");
 }
 
-#[cfg(ml_world_combat)]
+#[cfg(all(ml_world_combat,not(ml_world_style_enhanced)))]
 static GAUGE_GLOW: AtomicU32 = AtomicU32::new(0);
 
-#[cfg(ml_world_combat)]
+#[cfg(all(ml_world_combat,not(ml_world_style_enhanced)))]
 #[unsafe(no_mangle)]
 extern "C" fn ml_gauge_glow(value: u32) {
     GAUGE_GLOW.store(value, Ordering::Relaxed);
 }
 
-#[cfg(ml_world_combat)]
+#[cfg(all(ml_world_combat,not(ml_world_style_enhanced)))]
 #[forge::imgui_free_render]
 fn draw_gauge_glow() {
     use forge::imgui::{color::color, context, draw::DrawList};
