@@ -7,13 +7,13 @@ Use Windows, Python 3.10+, Rust nightly (tested with 2026-10-24) with `rust-src`
 从仓库的 `enhanced/` 目录运行以下命令。 / Run from this repository’s `enhanced/` directory.
 
 ```powershell
-python tools/restore_build_inputs.py "C:\path\to\MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.31-Recomp.zip"
+python tools/restore_build_inputs.py "C:\path\to\MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.32-Recomp.zip"
 ./build.ps1
 ```
 
-第一个命令从[本版独立安装包](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/download/v1.4.31-Recomp/MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.31-Recomp.zip)的 NRO 还原构建所需的挂点表与切书图标数据，保存到本地 `.cache/`。第二个命令编译加强版并检查 NRO 重定位。产物为 `01_plugins/mhw_ls_rebuild/mhw_ls_rebuild.nro`，可放入已安装 MOD 的 `romfs/nativeNX/plugins/`。
+第一个命令从[本版独立安装包](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/download/v1.4.32-Recomp/MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.32-Recomp.zip)的 NRO 还原构建所需的挂点表与切书图标数据，保存到本地 `.cache/`。第二个命令编译加强版并检查 NRO 重定位。产物为 `01_plugins/mhw_ls_rebuild/mhw_ls_rebuild.nro`，可放入已安装 MOD 的 `romfs/nativeNX/plugins/`。
 
-The first command restores the attachment and scroll-icon build tables from the matching [standalone release](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/download/v1.4.31-Recomp/MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.31-Recomp.zip) into the local `.cache/`. The second builds the Enhanced plugin and checks NRO relocations. The output is `01_plugins/mhw_ls_rebuild/mhw_ls_rebuild.nro`. Place it in `romfs/nativeNX/plugins/` in the installed mod.
+The first command restores the attachment and scroll-icon build tables from the matching [standalone release](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/download/v1.4.32-Recomp/MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.32-Recomp.zip) into the local `.cache/`. The second builds the Enhanced plugin and checks NRO relocations. The output is `01_plugins/mhw_ls_rebuild/mhw_ls_rebuild.nro`. Place it in `romfs/nativeNX/plugins/` in the installed mod.
 
 游戏内默认设置见 [defaults](defaults/gu_world_style_settings.ini)，文件供参考。狩技首次使用时从角色已有配置初始化。安装包与插件哈希见 [RELEASE.json](RELEASE.json)。
 

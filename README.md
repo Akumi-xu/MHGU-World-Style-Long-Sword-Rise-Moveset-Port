@@ -2,7 +2,7 @@
 
 ## 世界风格太刀 · 崛起招式移植增强版 / World-Style Long Sword · Rise Moveset Port (Enhanced)
 
-**v1.4.31-Recomp** · [下载独立安装包 / Download standalone ZIP](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/download/v1.4.31-Recomp/MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.31-Recomp.zip) · [发布说明 / Release notes](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/tag/v1.4.31-Recomp) · [招式与按键 / Moves and controls](enhanced/README.md) · [源码构建 / Build](enhanced/BUILD.md)
+**v1.4.32-Recomp** · [下载独立安装包 / Download standalone ZIP](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/download/v1.4.32-Recomp/MHGU-World-Style-Long-Sword-Rise-Port-Enhanced_v1.4.32-Recomp.zip) · [发布说明 / Release notes](https://github.com/Akumi-xu/MHGU-World-Style-Long-Sword-Rise-Moveset-Port/releases/tag/v1.4.32-Recomp) · [招式与按键 / Moves and controls](enhanced/README.md) · [源码构建 / Build](enhanced/BUILD.md)
 
 ### 中文
 
@@ -10,7 +10,9 @@
 - 按 L+左／右选红／蓝书，也可按 L+X+A 切换。红书默认配特殊纳刀、一文字斩和无双气刃斩。蓝书默认配神威居合、拔刀二连斩、气刃斩Ⅲ与大回旋。切书可接疾替回避，及时迎击可触发合气。
 - 红蓝书各装两项狩技，同时蓄能，发动只扣当前所用的槽。切书与合气自动后撤支持狩技预输入，B 回避优先。
 
-适用 MHGU 1.4.0。已用 Windows Recomp 0.18.1、Forge 2.0.0 离线验证。手机版、模拟器、主机和联机未测试。
+v1.4.32 修复高帧率下登龙不结算伤害，在 Windows Recomp 0.21.1／Forge 2.0.0 离线验证 30、60、120、144、240 FPS。原反馈所在的安卓 Recomp 0.20.9 待复测。
+
+适用 MHGU 1.4.0。手机版、模拟器、主机和联机未测试。
 
 退出游戏。更新时先备份并移出旧版，再把包内 `romfs` 解压到 `mods/MHGU_WORLD_STYLE/`。重启后在装备箱为太刀选择「世界风格」。在「世界风格」上按 X 设置招式与派生，按 A 选择红蓝书的狩技。也可从可选的原版 MOD 菜单修改招式设置。卸载前先换回原生风格，再退出游戏并移除 MOD。
 
@@ -20,7 +22,9 @@
 - Hold L and press D-pad Left or Right to select Red or Blue, or press L+X+A to toggle. Red defaults to Special Sheathe, Dividing Slash and Spirit Reckoning. Blue defaults to Sacred Sheathe, Drawn Double Slash, Spirit Blade III and Roundslash. Swapping enables Swap Evade, and a well-timed swap triggers Redirection.
 - Each scroll has two Hunter Arts. Both scrolls charge together, and using an Art spends only its own slot. Hunter Arts can be buffered during a Swap or Redirection backstep. B evasion takes priority.
 
-For MHGU 1.4.0. Tested offline with Windows Recomp 0.18.1 and Forge 2.0.0. Mobile Recomp, emulators, console and multiplayer are untested.
+v1.4.32 fixes missing Helm Breaker damage at higher frame rates. Verified offline on Windows Recomp 0.21.1 with Forge 2.0.0 at 30, 60, 120, 144 and 240 FPS. The original report was on Android Recomp 0.20.9, which still needs device testing.
+
+For MHGU 1.4.0. Mobile Recomp, emulators, console and multiplayer are untested.
 
 Close the game. When updating, back up and remove the old version, then extract the ZIP’s `romfs` into `mods/MHGU_WORLD_STYLE/`. Restart and select **World Style** for Long Sword at the equipment box. Press X on World Style to configure moves and follow-ups, or use the optional Native Mod Menu. Press A to select each scroll’s Hunter Arts. To uninstall, switch to a native style, close the game and remove the mod.
 

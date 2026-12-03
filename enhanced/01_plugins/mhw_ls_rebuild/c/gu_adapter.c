@@ -1153,7 +1153,11 @@ u32 ml_install(u32 base)
     if(!world_art_hooks()){restore();return 0;}
     world_scroll_voice_install();
 #endif
-    installed=1;log_event("clean_backend_installed",0,4,0x2ab670,8);return 1;
+    installed=1;log_event("clean_backend_installed",0,4,0x2ab670,8);
+#if ML_WORLD_HELM_TRACE
+    log_event("helm_trace_ready",1,0,0,0);
+#endif
+    return 1;
 }
 
 /* Freestanding C helpers; no allocator and no resource ownership. */

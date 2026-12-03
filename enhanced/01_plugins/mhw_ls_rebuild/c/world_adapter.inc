@@ -317,6 +317,9 @@ static void world_audio_epv(void *,unsigned,const float *);
 static void world_audio_blade(void *,const float *);
 static void world_audio_tail(void *,float,const float *);
 #endif
+#if ML_WORLD_HELM_TRACE
+#include "world_helm_trace.inc"
+#endif
 #include "world_detector.inc"
 static u32 world_hp(void *a,int damage,void *result,u32 flags)
 {
@@ -595,11 +598,17 @@ static float world_motion_speed(float frame,const WEvent *e)
 static void world_hit_tick(void *a,const WEvent *e)
 {
     unsigned helm=e->hit==82&&(world.move==W_DOWN||world.move==W_LAND);
-    /* Source COL lingering flag/e4 is a1.5-simulation-frame per-target
-     * cooldown (12d71b2 ->12d5370 ->12dd59c). Fresh native IDs bypass GU's
-     * once-per-swing ledger; the per-target query enforces that cooldown. */
+    /* Refresh a used ID to bypass GU's once-per-swing ledger. The target
+     * query still enforces the source COL82 cooldown of 1.5 simulation frames. */
+#if ML_WORLD_STYLE_ENHANCED
+    /* Recomp's short steps can leave a fresh collider in its native start
+     * delay. Keep its ID live until the collision pass actually dispatches it. */
+    if(world_hit==e->hit&&(!helm||!world_helm_id_used))return;
+    if(helm)world_helm_id_used=0;
+#else
     if(world_hit==e->hit&&(!helm||world_helm_hit_sample==sample_sequence))return;
     if(helm)world_helm_hit_sample=sample_sequence;
+#endif
     world_close_hit(a);world_hit=e->hit;
     if(e->hit<0||(helm&&world_helm_count>=7))return;
     const WHit *hit=0;
@@ -624,6 +633,12 @@ static void world_hit_tick(void *a,const WEvent *e)
     if(world.move==W_THRUST||world.move==W_DOWN||world.move==W_LAND)
         put(a,0x3050,word(a,0x3050)|0x08000000u);
     log_event("world_hit_open",(u32)(uptr)a,e->hit,hit->hit,(u32)real(a,FRAME));
+#if ML_WORLD_HELM_TRACE
+    if(helm){
+        log_event("helm_trace_open",world_attack_id,u16(a,MOTION),(u32)(real(a,FRAME)*1000),sample_sequence);
+        log_event("helm_trace_attack",world_attack_id,word(a,0x3024),word(a,0x3050),word(a,0x30a8));
+    }
+#endif
 }
 #if ML_WORLD_STYLE_ENHANCED
 static void world_sacred_hit_tick(void *a)
@@ -733,7 +748,12 @@ static void world_commit(void *a,WDecision d)
 #endif
         if(d.move==W_RISE){
             world_helm_tier=world.rank;
-            world_helm_count=world_helm_hit_sample=world_helm_emitted=0;
+            world_helm_count=world_helm_emitted=0;
+#if ML_WORLD_STYLE_ENHANCED
+            world_helm_id_used=0;
+#else
+            world_helm_hit_sample=0;
+#endif
             for(unsigned i=0;i<7;++i){world_follow[i].live=0;world_follow[i].remaining=0;}
             for(unsigned i=0;i<10;++i)world_primary_cooldown[i].target=0;
             world_rise_dx=real(a,0x3040)-real(a,0x40);
@@ -1524,6 +1544,15 @@ static unsigned world_update(void *a,const MLObservation *b)
     if(world_air_owner(a)||aerial_spirit)
         o.grounded=real(a,0x44)<=real(a,0x10f0)+1&&real(a,0x1014)<=0;
     if(o.contact&&!world_contact_seen){world_contact_seen=1;
+#if ML_WORLD_HELM_TRACE
+        if(world.move==W_THRUST){
+            world_helm_trace_thrust.actor=(u32)(uptr)a;
+            world_helm_trace_thrust.area=byte(a,AREA);
+            world_helm_trace_thrust.target=word(a,0x30d0);
+            log_event("helm_trace_thrust",world_helm_trace_thrust.actor,world_helm_trace_thrust.target,
+                      u16(a,0x3054),world_helm_trace_thrust.area);
+        }
+#endif
         log_event("world_contact",(u32)(uptr)a,world.source,word(a,0x30d0),word(a,0x30cc));}
     if(world.actor!=(u32)(uptr)a||world.epoch!=o.base.epoch){
         world_normal_gauge_tenths=0;

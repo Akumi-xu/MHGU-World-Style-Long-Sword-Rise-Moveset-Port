@@ -8,7 +8,12 @@ typedef struct {
 } WFollow;
 static WFollow world_follow[8];
 static unsigned world_helm_tier;
-static unsigned world_helm_count,world_helm_hit_sample;
+static unsigned world_helm_count;
+#if ML_WORLD_STYLE_ENHANCED
+static unsigned world_helm_id_used;
+#else
+static unsigned world_helm_hit_sample;
+#endif
 static unsigned world_helm_emitted;
 #if ML_WORLD_PRESENTATION
 static unsigned world_iai_contact;
@@ -27,6 +32,11 @@ static unsigned world_owns_weapon_hit(void *attack)
     return world_attack_owned&&(uptr)attack==(uptr)world_attack_actor+0x3020&&
         u16(attack,0x34)==world_attack_id;
 }
+#if ML_WORLD_HELM_TRACE
+#define HELM_CAPTURE_REJECT(reason,detail) world_helm_trace_capture_reject(a,helm,reason,detail)
+#else
+#define HELM_CAPTURE_REJECT(reason,detail) ((void)0)
+#endif
 #if ML_WORLD_STYLE_ENHANCED
 static void *world_thrust_damage_target;
 static void (*world_original_damage_event)(void *,unsigned,unsigned,int,int,unsigned);
@@ -118,6 +128,11 @@ static void world_monster_damage(void *manager,void *attack,void *target,void *p
      * Change the type after native collision filtering, then restore it before
      * returning to that pass. All other attacks retain their native path. */
     unsigned contact_only=world.move==W_DOWN||world.move==W_LAND;
+#if ML_WORLD_HELM_TRACE
+    if(world_helm_trace_is_blade(attack))
+        log_event("helm_trace_dispatch",u16(attack,0x34),(u32)(uptr)target,
+                  (u32)(uptr)part,byte(attack,0x3a)|(world_owns_weapon_hit(attack)<<8));
+#endif
 #if ML_WORLD_STYLE_ENHANCED
     if(world.move==W_THRUST&&world_owns_weapon_hit(attack)){
         void *work=(void *)(uptr)word(target,0x1428);
@@ -150,10 +165,17 @@ static void world_monster_damage(void *manager,void *attack,void *target,void *p
     if(!contact_only||!world_owns_weapon_hit(attack)){
         world_original_monster_damage(manager,attack,target,point,v1,v2,part,shape);return;
     }
+#if ML_WORLD_STYLE_ENHANCED
+    world_helm_id_used=1;
+#endif
     unsigned type=byte(attack,0x3a);
     *(unsigned char *)((uptr)attack+0x3a)=0x42;
     ((WMonsterDamage)(main_base+0x171350))(manager,attack,target,point,v1,v2,part);
     *(unsigned char *)((uptr)attack+0x3a)=(unsigned char)type;
+#if ML_WORLD_HELM_TRACE
+    log_event("helm_trace_dispatch_result",u16(attack,0x34),byte(attack,0xb4),
+              word(attack,0xb0),word(attack,0xac));
+#endif
 }
 static void (*world_original_shell_position)(void *);
 typedef struct {unsigned shell,request,helm_impact;float until,point[3];} WShellPosition;
@@ -243,7 +265,10 @@ static void world_follow_clear(void)
 static void world_follow_capture(void *a)
 {
     unsigned helm=world.move==W_DOWN||world.move==W_LAND;
-    if((helm&&world_helm_count>=7)||(!helm&&world.move!=W_BIG)||!world_contact(a))return;
+    if((helm&&world_helm_count>=7)||(!helm&&world.move!=W_BIG)||!world_contact(a)){
+        HELM_CAPTURE_REJECT(1,byte(a,0x30d4)|(world_helm_count<<8));
+        return;
+    }
 #if ML_WORLD_STYLE_ENHANCED
     /* Sunbreak's successful Iai checks the outgoing hit work for AddLv.
      * This callback owns the current blade contact, even before w_step. */
@@ -251,10 +276,14 @@ static void world_follow_capture(void *a)
 #endif
     /* A no-color Iai still records the hit target for its camera, although
      * it has no delayed damage shell. */
-    unsigned tier=helm?world_helm_tier:world.rank;if((helm&&!tier)||tier>3)return;
+    unsigned tier=helm?world_helm_tier:world.rank;
+    if((helm&&!tier)||tier>3){HELM_CAPTURE_REJECT(2,tier);return;}
     void *target=(void *)(uptr)word(a,0x30d0);void *part=(void *)(uptr)word(a,0x30cc);
     void *data=(void *)(uptr)word(target,0x1428);unsigned uid=byte(data,0x1b5);
-    if(world_monster(uid)!=target||byte(target,AREA)!=world.epoch)return;
+    if(world_monster(uid)!=target||byte(target,AREA)!=world.epoch){
+        HELM_CAPTURE_REJECT(3,uid|(byte(target,AREA)<<8));
+        return;
+    }
     int bone=(int16_t)u16(part,0);if(bone==255)bone=-1;
     if(helm){
         int other=(int16_t)u16(part,2);if(other==255)other=-1;
@@ -267,8 +296,14 @@ static void world_follow_capture(void *a)
     }
     if(!helm)bone=world_nearest_bone(target,a);
     const float *matrix=helm?world_bone(target,bone):bone<0?0:world_raw_bone(target,(unsigned)bone);
-    float point[3];if(!matrix)return;
-    if(helm){if(!world_inverse(matrix,(const float *)((uptr)a+0x3040),point))return;}
+    float point[3];
+    if(!matrix){HELM_CAPTURE_REJECT(4,(u32)bone);return;}
+    if(helm){
+        if(!world_inverse(matrix,(const float *)((uptr)a+0x3040),point)){
+            HELM_CAPTURE_REJECT(5,(u32)bone);
+            return;
+        }
+    }
     else for(unsigned k=0;k<3;++k)point[k]=real(a,0x3040+4*k)-matrix[12+k];
     /* Source big Iai owns one pending record2cf0, overwritten by a subsequent
      * genuine contact. It does not emit one additional shell per target. */
@@ -277,7 +312,7 @@ static void world_follow_capture(void *a)
      * the previous slot's remaining timer, which freezes once it crosses0.
      * An absolute deadline would continue ageing after emission and therefore
      * mis-time a later blade contact following fallback shells. */
-    if(helm&&job->remaining>0)return;
+    if(helm&&job->remaining>0){HELM_CAPTURE_REJECT(6,world_helm_count);return;}
     float remaining=helm?(world_helm_count?world_follow[world_helm_count-1].remaining+.05f:.4f):.5f;
     *job=(WFollow){.live=1,.target=(u32)(uptr)target,.uid=uid,.area=world.epoch,.tier=tier,
         .kind=helm?1:(world.counter_success||world_counter_seen)?3:2,.bone=bone,
@@ -303,11 +338,28 @@ static u32 world_monster_query(void *manager,void *attack,void *target)
 {
     unsigned own=world_owns_weapon_hit(attack);
     unsigned helm=own&&(world.move==W_DOWN||world.move==W_LAND);
+#if ML_WORLD_HELM_TRACE
+    const unsigned trace=world_helm_trace_is_blade(attack);
+    if(trace)
+        log_event("helm_trace_query",u16(attack,0x34),(u32)(uptr)target,
+                  world_attack_id|(own<<16),byte(attack,0xb4));
+#endif
     if(helm){
         if(world_helm_count>=7)return 0;
-        for(unsigned i=0;i<10;++i)if(world_primary_cooldown[i].target==(u32)(uptr)target&&world_elapsed<world_primary_cooldown[i].next)return 0;
+        for(unsigned i=0;i<10;++i)if(world_primary_cooldown[i].target==(u32)(uptr)target&&world_elapsed<world_primary_cooldown[i].next){
+#if ML_WORLD_HELM_TRACE
+            log_event("helm_trace_query_cooldown",u16(attack,0x34),(u32)(uptr)target,world_helm_count,0);
+#endif
+            return 0;
+        }
     }
     u32 result=world_original_monster_query(manager,attack,target);
+#if ML_WORLD_HELM_TRACE
+    if(trace){
+        log_event("helm_trace_query_result",u16(attack,0x34),result,byte(attack,0xb4),word(attack,0xb0));
+        log_event("helm_trace_query_part",u16(attack,0x34),word(attack,0xac),world_attack_id,world_helm_count);
+    }
+#endif
 #if ML_WORLD_PRESENTATION
     if(!own && byte(attack,0xb4)==1 && word(attack,0xb0)==(u32)(uptr)target){
         for(unsigned i=0;i<32;++i){
@@ -424,7 +476,14 @@ static void world_follow_tick(void *a,float dt)
                     world_follow[j]=*job;world_follow[j].emitted=j;world_follow[j].remaining=.05f;
                 }
             }
-            if(job->tier)world_burst(a,job,point);
+            if(job->tier){
+#if ML_WORLD_HELM_TRACE
+                if(!world_burst(a,job,point)&&job->kind==1)
+                    log_event("helm_trace_burst_reject",(u32)(uptr)a,job->emitted,job->tier,job->uid);
+#else
+                world_burst(a,job,point);
+#endif
+            }
             job->live=0;
         }
     }

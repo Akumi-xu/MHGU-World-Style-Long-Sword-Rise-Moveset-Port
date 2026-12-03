@@ -14,6 +14,9 @@ fn main(){
     println!("cargo:rerun-if-env-changed=ML_WORLD_STYLE_ENHANCED");
     println!("cargo:rustc-check-cfg=cfg(ml_world_style_enhanced)");
     if enhanced {println!("cargo:rustc-cfg=ml_world_style_enhanced");}
+    let helm_trace=env::var("ML_WORLD_HELM_TRACE").as_deref()==Ok("1");
+    assert!(!helm_trace||enhanced,"Helm trace requires Enhanced World Style");
+    println!("cargo:rerun-if-env-changed=ML_WORLD_HELM_TRACE");
     let input_trace=env::var("ML_WORLD_INPUT_TRACE").as_deref()==Ok("1");
     println!("cargo:rerun-if-env-changed=ML_WORLD_INPUT_TRACE");
     let audio_probe=env::var("ML_WORLD_AUDIO_PROBE").as_deref()==Ok("1");
@@ -49,6 +52,7 @@ fn main(){
             .arg(if combat {"-DML_WORLD_COMBAT=1"} else {"-DML_WORLD_COMBAT=0"})
             .arg(if input_vm {"-DML_WORLD_INPUT_VM=1"} else {"-DML_WORLD_INPUT_VM=0"})
             .arg(if enhanced {"-DML_WORLD_STYLE_ENHANCED=1"} else {"-DML_WORLD_STYLE_ENHANCED=0"})
+            .arg(if helm_trace {"-DML_WORLD_HELM_TRACE=1"} else {"-DML_WORLD_HELM_TRACE=0"})
             .arg(if input_trace {"-DML_WORLD_INPUT_TRACE=1"} else {"-DML_WORLD_INPUT_TRACE=0"})
             .arg(if audio_probe {"-DML_WORLD_AUDIO_PROBE=1"} else {"-DML_WORLD_AUDIO_PROBE=0"})
             .arg(if fx_probe {"-DML_WORLD_FX_PROBE=1"} else {"-DML_WORLD_FX_PROBE=0"})

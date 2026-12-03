@@ -134,6 +134,9 @@ static void world_detect_attack(void *manager,void *attack,void *a)
 static u32 world_attack_shapes(void *manager)
 {
     u32 result=world_original_attack_shapes(manager);
+#if ML_WORLD_HELM_TRACE
+    world_helm_trace_shapes(manager);
+#endif
     void *a=(void *)(uptr)world.actor;
     if(!a||!world.move||!world_bound||world_counter_seen)return result;
 #if ML_WORLD_STYLE_ENHANCED

@@ -56,10 +56,10 @@ def main():
     with ZipFile(args.release_zip) as archive:
         info = archive.getinfo(PLUGIN)
         if info.file_size != layout["plugin_size"]:
-            cli.error("Use the matching v1.4.31-Recomp standalone package.")
+            cli.error("Use the matching v1.4.32-Recomp standalone package.")
         plugin = archive.read(info)
     if hashlib.sha256(plugin).hexdigest() != layout["plugin_sha256"]:
-        cli.error("Use the matching v1.4.31-Recomp standalone package.")
+        cli.error("Use the matching v1.4.32-Recomp standalone package.")
 
     cache = ROOT / ".cache"
     attachments = cache / "mhw_ls_animation_port"

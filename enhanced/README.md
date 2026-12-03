@@ -1,6 +1,6 @@
 # 招式与按键 / Moves and Controls
 
-**世界风格太刀 · 崛起招式移植增强版 v1.4.31-Recomp**
+**世界风格太刀 · 崛起招式移植增强版 v1.4.32-Recomp**
 ## 操作
 R+A 看破斩。反击成功且回身命中后，默认 R 接大回旋，Y 接无双气刃斩。
 R+X 气刃突刺。白刃以上命中可接登龙兜割。突刺本身只扣血，不累计怯硬或断尾值。
@@ -17,9 +17,9 @@ R+X 气刃突刺。白刃以上命中可接登龙兜割。突刺本身只扣血�
 
 - 退出游戏后，将包内 romfs 解压到 mods/MHGU_WORLD_STYLE/。更新时先备份并移出旧版，只启用一份太刀动作 MOD。重启后在装备箱为太刀选择「世界风格」。
 - 在「世界风格」上按 X 设置红蓝书招式和按键派生，也可从原版 MOD 菜单设置。按 A 进入红蓝书狩技选择。卸载前在装备箱换回原生风格，退出后移除 MOD。
-- 适用 MHGU 1.4.0。已用 Windows Recomp 0.18.1 与 Forge 2.0.0 离线测试。手机版、模拟器、主机及联机未测。
+- 适用 MHGU 1.4.0。已用 Windows Recomp 0.21.1 与 Forge 2.0.0 离线测试。手机版、模拟器、主机及联机未测。
 
-## English · v1.4.31-Recomp
+## English · v1.4.32-Recomp
 
 ## Controls
 
@@ -38,7 +38,7 @@ R+X 气刃突刺。白刃以上命中可接登龙兜割。突刺本身只扣血�
 
 - With the game closed, extract romfs to mods/MHGU_WORLD_STYLE/. Back up and remove the previous version when updating. Enable only one Long Sword moveset mod. Restart and choose World Style for Long Sword at the equipment box.
 - Press X on World Style to configure moves and follow-ups, or use the optional Native Mod Menu. Press A to choose the Hunter Arts for each scroll. To uninstall, return to a native style at the equipment box, close the game and remove the mod.
-- For MHGU 1.4.0. Tested offline with Windows Recomp 0.18.1 and Forge 2.0.0. Mobile Recomp, emulators, console and multiplayer are untested.
+- For MHGU 1.4.0. Tested offline with Windows Recomp 0.21.1 and Forge 2.0.0. Mobile Recomp, emulators, console and multiplayer are untested.
 
 制作 / Creator · Akumi-xu
 开发辅助 / Development assistance · OpenAI Codex
